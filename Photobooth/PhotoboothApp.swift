@@ -50,6 +50,7 @@ struct RootView: View {
     @EnvironmentObject var led: LEDController
     @EnvironmentObject var booth: BoothModel
     @EnvironmentObject var uploads: UploadQueue
+    @EnvironmentObject var printer: PrintService
     @Environment(\.scenePhase) private var scenePhase
     @State private var started = false
 
@@ -73,6 +74,7 @@ struct RootView: View {
         UIApplication.shared.isIdleTimerDisabled = true   // scherm nooit op slot
 
         camera.requestAccessAndStart()
+        printer.requestLocalNetworkAccess()   // vraagt meteen om 'Lokaal netwerk' (nodig voor AirPrint)
         camera.apply(settings.camera)
 
         led.enabled = settings.ledEnabled
