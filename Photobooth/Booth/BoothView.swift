@@ -27,13 +27,14 @@ struct BoothView: View {
                 NoEventView { openAdmin() }
             }
 
-            // Verborgen beheerknop: houd linksboven 2 seconden ingedrukt
-            Color.clear
-                .frame(width: 110, height: 110)
-                .contentShape(Rectangle())
-                .onLongPressGesture(minimumDuration: 2) { openAdmin() }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .ignoresSafeArea()
+            // Verborgen beheerknop: houd linksboven (of rechtsboven) 1,5 seconde vast, of tik er 5× snel op
+            HStack {
+                AdminHotCorner { openAdmin() }
+                Spacer()
+                AdminHotCorner { openAdmin() }
+            }
+            .frame(maxHeight: .infinity, alignment: .top)
+            .ignoresSafeArea()
         }
         .animation(.easeInOut(duration: 0.25), value: booth.phase)
         .statusBarHidden()
@@ -257,5 +258,48 @@ struct NoEventView: View {
         }
         .foregroundStyle(.white)
         .padding()
+    }
+}
+
+
+/// Onzichtbaar hoekje voor het beheer. Werkt met vasthouden (ook als je vinger iets beweegt)
+/// én met 5 snelle tikken, en wint altijd van de "tik om te starten" eronder.
+struct AdminHotCorner: View {
+    var action: () -> Void
+    @State private var holdTask: Task<Void, Never>?
+    @State private var down = false
+    @State private var taps: [Date] = []
+
+    var body: some View {
+        Color.clear
+            .frame(width: 160, height: 160)
+            .contentShape(Rectangle())
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 0, coordinateSpace: .local)
+                    .onChanged { _ in
+                        guard !down else { return }
+                        down = true
+                        holdTask?.cancel()
+                        holdTask = Task { @MainActor in
+                            try? await Task.sleep(nanoseconds: 1_500_000_000)
+                            guard !Task.isCancelled, down else { return }
+                            fire()
+                        }
+                    }
+                    .onEnded { _ in
+                        down = false
+                        holdTask?.cancel()
+                        let now = Date()
+                        taps = taps.filter { now.timeIntervalSince($0) < 2.5 } + [now]
+                        if taps.count >= 5 { fire() }
+                    }
+            )
+    }
+
+    private func fire() {
+        taps = []
+        holdTask?.cancel()
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        action()
     }
 }

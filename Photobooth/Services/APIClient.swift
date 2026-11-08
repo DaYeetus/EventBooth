@@ -91,6 +91,8 @@ struct APIClient {
     struct LEDFavorite: Codable, Identifiable, Hashable {
         let number: Int
         let name: String
+        var preview: LEDPreview?
+        var has_preview: Bool?
         var id: Int { number }
     }
 
@@ -104,10 +106,14 @@ struct APIClient {
     }
 
     /// Naam opslaan; een lege naam verwijdert de favoriet. Geeft de nieuwe lijst terug.
-    func saveLEDFavorite(number: Int, name: String) async throws -> [LEDFavorite] {
+    func saveLEDFavorite(number: Int, name: String, preview: LEDPreview? = nil) async throws -> [LEDFavorite] {
         var r = request("api/v1/led-favorites", method: "POST")
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        r.httpBody = try JSONSerialization.data(withJSONObject: ["number": number, "name": name])
+        var body: [String: Any] = ["number": number, "name": name]
+        if let preview {
+            body["preview"] = ["effect": preview.effect, "colors": preview.colors, "speed": preview.speed]
+        }
+        r.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (data, resp) = try await Self.session.data(for: r)
         try check(data, resp)
         return try JSONDecoder().decode(FavoritesResponse.self, from: data).favorites

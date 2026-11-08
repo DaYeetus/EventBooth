@@ -56,6 +56,21 @@ struct EventLEDView: View {
                 }
             }
 
+            if let d = draft {
+                Section {
+                    HStack {
+                        Spacer()
+                        VirtualRingView(config: .event(d, favorites: favorites))
+                            .frame(height: 280)
+                        Spacer()
+                    }
+                    if d.idleMode == "animation", favorites.first(where: { $0.number == d.animation })?.has_preview != true {
+                        Text("Van dit loopje is nog geen voorbeeld bewaard; je ziet een standaard regenboog. Stel het voorbeeld in bij 'Alle loopjes bekijken en benoemen'.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                } header: { Text("Voorbeeld") }
+            }
+
             Section {
                 Picker("Verlichting", selection: binding(\.idleMode)) {
                     Text("Kleurenloop").tag("cycle")
