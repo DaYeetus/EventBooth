@@ -130,6 +130,7 @@ Open het beheer: **houd linksboven 2 seconden ingedrukt**. De standaard-pincode 
    - Salsa-module niet te zien? Open dan even Fiesta (die maakt verbinding), ga terug naar de photobooth-app, tik op *Zoek controller*: hij staat er dan bij als "verbonden met een andere app". Koppel hem en sluit Fiesta daarna helemaal af. Onder *Technische gegevens van de controller* zie je wat de module aanbiedt; stuur dat door als iets niet werkt.
    - Stel bij *Strip instellen* éénmalig het aantal LEDs, het type (voor RGBW meestal *SK6812 RGBW*) en de kleurvolgorde in. Kloppen de kleuren niet, kies dan een andere volgorde.
    - Test *Flits*.
+   - **Verlichting van een event aanpassen kan op twee plekken:** op de website (Event › LED-ring) of op de iPad zelf (Beheer › *LED-ring van dit event instellen*). Op de iPad zie je elke wijziging meteen op de ring en wordt hij automatisch online opgeslagen. Pas je iets aan op de website, dan neemt de photobooth dat binnen ongeveer 5 seconden vanzelf over (ook layout en startscherm); tijdens een lopende sessie wacht hij tot die klaar is.
    - Open *Loopjes bekijken en benoemen*. Blader met de pijltjes door alle 201 ingebouwde loopjes (de ring speelt ze direct af) en geef de mooie een naam. Die favorieten verschijnen op de website bij LED-ring › Loopje, en de naam staat op de voorstelpagina.
 4. **Camera:**
    - Zet *Flits aan tijdens afstellen* aan.
