@@ -6,6 +6,22 @@ import UIKit
 @MainActor
 final class PrintService: NSObject, ObservableObject {
     @Published var lastError: String?
+    @Published var lastMethod: String?
+    private var targets: [String: DirectIPP.Target] = [:]
+
+    /// Direct naar de printserver printen (snel). Uit = altijd via de printservice van iOS.
+    var directEnabled: Bool {
+        get { UserDefaults.standard.object(forKey: "directPrint") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "directPrint"); objectWillChange.send() }
+    }
+
+    private func directTarget(_ p: UIPrinter, refresh: Bool = false) async -> DirectIPP.Target? {
+        let key = p.url.absoluteString
+        if !refresh, let t = targets[key] { return t }
+        guard let t = await DirectIPP.target(for: p.url) else { return nil }
+        targets[key] = t
+        return t
+    }
     private let settings: AppSettings
 
     init(settings: AppSettings) {
@@ -25,6 +41,7 @@ final class PrintService: NSObject, ObservableObject {
     func printer(_ profile: PrinterProfile) -> UIPrinter? {
         guard let s = settings.printerURLs[profile.rawValue], let url = URL(string: s) else { return nil }
         if let p = cache[s] { return p }
+        targets[s] = nil
         let p = UIPrinter(url: url)
         cache[s] = p
         return p
@@ -44,6 +61,7 @@ final class PrintService: NSObject, ObservableObject {
     func warmUp() async {
         for profile in PrinterProfile.allCases {
             guard let p = printer(profile) else { continue }
+            if directEnabled { _ = await directTarget(p) }
             if await contact(p, timeout: 15) { lastContact[p.url.absoluteString] = Date() }
         }
     }
@@ -98,6 +116,33 @@ final class PrintService: NSObject, ObservableObject {
             lastError = "Geen printer ingesteld voor \(profile.title)."
             return false
         }
+
+        // Snelle route: rechtstreeks naar de printserver
+        var copies = copies
+        if directEnabled, let jpeg = Self.jpeg(sheet) {
+            var lastFail: String?
+            for attempt in 0..<2 {
+                guard let t = await directTarget(printer, refresh: attempt > 0), t.acceptsJPEG else {
+                    lastFail = "printserver niet gevonden of ondersteunt geen JPEG"
+                    break
+                }
+                do {
+                    while copies > 0 {
+                        try await DirectIPP.send(jpeg, to: t, jobName: jobName)
+                        copies -= 1
+                    }
+                    lastMethod = "Direct naar \(t.label) (\(t.tls ? "ipps" : "ipp"), /\(t.resource))"
+                    lastContact[printer.url.absoluteString] = Date()
+                    return true
+                } catch {
+                    lastFail = error.localizedDescription
+                }
+            }
+            lastMethod = "Via iOS (direct lukte niet: \(lastFail ?? "onbekend"))"
+        } else {
+            lastMethod = "Via iOS"
+        }
+
         // Eerst zeker weten dat iOS de printer gevonden heeft; anders blijft de opdracht in de wachtrij hangen.
         let reachable = await ensureContact(printer)
 
@@ -171,6 +216,13 @@ final class PrintService: NSObject, ObservableObject {
         } else {
             lines.append("Verbinding: geen antwoord. " + Self.hint)
         }
+        if let t = await directTarget(p, refresh: true) {
+            lines.append("Snel printen: \(t.tls ? "ipps" : "ipp") /\(t.resource)" + (t.acceptsJPEG ? " (JPEG ok)" : " (geen JPEG: valt terug op iOS)"))
+            if !t.formats.isEmpty { lines.append("Formaten: \(t.formats.joined(separator: ", "))") }
+        } else {
+            lines.append("Snel printen: printserver niet gevonden via Bonjour")
+        }
+        if let m = lastMethod { lines.append("Laatste print: \(m)") }
         return lines.joined(separator: "\n")
     }
 
