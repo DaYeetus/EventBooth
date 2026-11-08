@@ -131,13 +131,29 @@ final class CameraController: NSObject, ObservableObject {
         }
     }
 
+    /// Kleurtemperatuur van de huidige witbalans, zonder ooit een uitzondering te veroorzaken
+    static func safeTemperature(_ d: AVCaptureDevice) -> Float? {
+        let g = d.deviceWhiteBalanceGains
+        let maxG = d.maxWhiteBalanceGain
+        guard maxG >= 1, g.redGain.isFinite, g.greenGain.isFinite, g.blueGain.isFinite,
+              g.redGain > 0, g.greenGain > 0, g.blueGain > 0 else { return nil }
+        let c = AVCaptureDevice.WhiteBalanceGains(redGain: min(max(g.redGain, 1), maxG),
+                                                  greenGain: min(max(g.greenGain, 1), maxG),
+                                                  blueGain: min(max(g.blueGain, 1), maxG))
+        let t = d.temperatureAndTintValues(for: c).temperature
+        return t.isFinite ? t : nil
+    }
+
     private func startStatsTimer() {
         statsTimer?.invalidate()
         statsTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             guard let self, let d = self.device else { return }
             self.currentISO = d.iso
             self.currentShutter = d.exposureDuration.seconds > 0 ? 1 / d.exposureDuration.seconds : 0
-            self.currentTemperature = d.temperatureAndTintValues(for: d.deviceWhiteBalanceGains).temperature
+            // iOS gooit een fout (en sluit de app) als de gains buiten 1...max liggen; dat gebeurt
+            // o.a. vlak na het starten of als de camera even onderbroken is. Daarom eerst begrenzen.
+            guard self.session.isRunning, !self.session.isInterrupted else { return }
+            if let t = Self.safeTemperature(d) { self.currentTemperature = t }
         }
     }
 
@@ -209,7 +225,9 @@ final class CameraController: NSObject, ObservableObject {
                     d.whiteBalanceMode = .continuousAutoWhiteBalance
                 }
             } else {
-                var gains = d.deviceWhiteBalanceGains(for: AVCaptureDevice.WhiteBalanceTemperatureAndTintValues(temperature: t.temperature, tint: t.tint))
+                let tt = AVCaptureDevice.WhiteBalanceTemperatureAndTintValues(temperature: min(max(t.temperature, 2000), 10000),
+                                                                             tint: min(max(t.tint, -150), 150))
+                var gains = d.deviceWhiteBalanceGains(for: tt)
                 let maxG = d.maxWhiteBalanceGain
                 gains.redGain = min(max(gains.redGain, 1), maxG)
                 gains.greenGain = min(max(gains.greenGain, 1), maxG)
