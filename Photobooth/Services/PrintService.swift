@@ -111,8 +111,11 @@ final class PrintService: NSObject, ObservableObject {
         controller.printInfo = info
         controller.delegate = self
         controller.showsNumberOfCopies = false
+        // Als JPEG aanbieden i.p.v. als UIImage: dan stuurt iOS het beeld rechtstreeks door (AirPrint
+        // ondersteunt image/jpeg) en hoeft het niet eerst zelf om te rekenen naar een groot printbestand.
+        let item: Any = Self.jpeg(sheet) ?? sheet
         controller.printingItem = nil
-        controller.printingItems = Array(repeating: sheet, count: copies)
+        controller.printingItems = Array(repeating: item, count: copies)
 
         let (ok, err) = await withCheckedContinuation { (cont: CheckedContinuation<(Bool, String?), Never>) in
             let handler = PrintCallbacks.printHandler { ok, err in
@@ -129,6 +132,20 @@ final class PrintService: NSObject, ObservableObject {
             lastError = err.map { "Printen mislukt: \($0)" } ?? "De printer \(printer.displayName) nam de opdracht niet aan. " + Self.hint
         }
         return ok
+    }
+
+    /// Printvel als JPEG (exact 1200×1800 px = 4×6 inch op 300 dpi), met een klein geheugen per vel
+    private static var jpegCache: (ObjectIdentifier, Data)?
+    static func jpeg(_ img: UIImage) -> Data? {
+        if let c = jpegCache, c.0 == ObjectIdentifier(img) { return c.1 }
+        guard let d = img.jpegData(compressionQuality: 0.93) else { return nil }
+        jpegCache = (ObjectIdentifier(img), d)
+        return d
+    }
+
+    /// Alvast omzetten zodat de printknop direct kan versturen
+    func preparePrint(_ sheet: UIImage) {
+        _ = Self.jpeg(sheet)
     }
 
     static let hint = "Controleer of de iPad op hetzelfde wifi-netwerk zit als de printserver, en of 'Lokaal netwerk' aan staat bij Instellingen › Privacy en beveiliging › Lokaal netwerk › Photobooth."

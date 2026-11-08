@@ -307,6 +307,7 @@ final class BoothModel: ObservableObject {
                         printCount: 0, strip: stripData, photos: photoData)
         }
 
+        printer.preparePrint(sheet)    // alvast als JPEG klaarzetten voor de printknop
         result = SessionResult(kind: .photo, token: token, design: design, sheet: sheet, mediaURL: nil,
                                gifFrames: [], gifFrameDelay: 0, shareURL: shareURL,
                                qr: shareURL.flatMap { QRCode.image(for: $0.absoluteString) },
