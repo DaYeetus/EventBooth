@@ -16,9 +16,47 @@ final class PrintService: NSObject, ObservableObject {
         settings.printerNames[profile.rawValue]
     }
 
+    /// Steeds hetzelfde UIPrinter-object per printer gebruiken: iOS onthoudt per object of de printer
+    /// al gevonden is. Een vers object zonder contact laat opdrachten in de wachtrij hangen.
+    private var cache: [String: UIPrinter] = [:]
+    private var contacted: Set<String> = []
+    private var warmTask: Task<Void, Never>?
+
     func printer(_ profile: PrinterProfile) -> UIPrinter? {
         guard let s = settings.printerURLs[profile.rawValue], let url = URL(string: s) else { return nil }
-        return UIPrinter(url: url)
+        if let p = cache[s] { return p }
+        let p = UIPrinter(url: url)
+        cache[s] = p
+        return p
+    }
+
+    /// Zorgt dat iOS de printer(s) gevonden heeft voordat er geprint wordt, en houdt dat zo.
+    func startWarmUp() {
+        guard warmTask == nil else { return }
+        warmTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                await self?.warmUp()
+                try? await Task.sleep(nanoseconds: 60_000_000_000)
+            }
+        }
+    }
+
+    func warmUp() async {
+        for profile in PrinterProfile.allCases {
+            guard let p = printer(profile) else { continue }
+            if await contact(p, timeout: 15) { contacted.insert(p.url.absoluteString) }
+        }
+    }
+
+    /// Contact tot het lukt (max. een paar pogingen)
+    private func ensureContact(_ p: UIPrinter) async -> Bool {
+        for attempt in 0..<3 {
+            if await contact(p, timeout: attempt == 0 ? 6 : 10) {
+                contacted.insert(p.url.absoluteString)
+                return true
+            }
+        }
+        return false
     }
 
     /// Laat de beheerder een printer kiezen (systeemvenster met AirPrint-printers op het netwerk).
@@ -28,6 +66,8 @@ final class PrintService: NSObject, ObservableObject {
             guard selected, let p = controller.selectedPrinter else { return }
             self.settings.printerURLs[profile.rawValue] = p.url.absoluteString
             self.settings.printerNames[profile.rawValue] = p.displayName
+            self.cache[p.url.absoluteString] = p      // het gekozen (al gevonden) object hergebruiken
+            Task { await self.warmUp() }
         }
     }
 
@@ -43,9 +83,8 @@ final class PrintService: NSObject, ObservableObject {
             lastError = "Geen printer ingesteld voor \(profile.title)."
             return false
         }
-        // Even contact zoeken. Sommige AirPrint-servers (zoals de WCM Plus) antwoorden hier niet netjes
-        // terwijl printen wel werkt, dus bij geen antwoord proberen we het gewoon toch.
-        _ = await contact(printer)
+        // Eerst zeker weten dat iOS de printer gevonden heeft; anders blijft de opdracht in de wachtrij hangen.
+        let reachable = await ensureContact(printer)
 
         let info = UIPrintInfo(dictionary: nil)
         info.outputType = .photo
@@ -67,6 +106,9 @@ final class PrintService: NSObject, ObservableObject {
             if !controller.print(to: printer, completionHandler: handler) {
                 handler(controller, false, nil)
             }
+        }
+        if ok && !reachable {
+            lastError = "Opdracht verstuurd, maar de printer reageerde niet op contact; hij kan in de wachtrij blijven staan."
         }
         if !ok {
             lastError = err.map { "Printen mislukt: \($0)" } ?? "De printer \(printer.displayName) nam de opdracht niet aan. " + Self.hint

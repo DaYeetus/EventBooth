@@ -76,6 +76,7 @@ struct RootView: View {
 
         camera.requestAccessAndStart()
         printer.requestLocalNetworkAccess()   // vraagt meteen om 'Lokaal netwerk' (nodig voor AirPrint)
+        printer.startWarmUp()                 // printers alvast opzoeken, zodat printen meteen werkt
         camera.apply(settings.camera)
 
         led.enabled = settings.ledEnabled
