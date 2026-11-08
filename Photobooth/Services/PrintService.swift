@@ -19,7 +19,7 @@ final class PrintService: NSObject, ObservableObject {
     /// Steeds hetzelfde UIPrinter-object per printer gebruiken: iOS onthoudt per object of de printer
     /// al gevonden is. Een vers object zonder contact laat opdrachten in de wachtrij hangen.
     private var cache: [String: UIPrinter] = [:]
-    private var contacted: Set<String> = []
+    private var lastContact: [String: Date] = [:]
     private var warmTask: Task<Void, Never>?
 
     func printer(_ profile: PrinterProfile) -> UIPrinter? {
@@ -36,7 +36,7 @@ final class PrintService: NSObject, ObservableObject {
         warmTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 await self?.warmUp()
-                try? await Task.sleep(nanoseconds: 60_000_000_000)
+                try? await Task.sleep(nanoseconds: 45_000_000_000)
             }
         }
     }
@@ -44,17 +44,32 @@ final class PrintService: NSObject, ObservableObject {
     func warmUp() async {
         for profile in PrinterProfile.allCases {
             guard let p = printer(profile) else { continue }
-            if await contact(p, timeout: 15) { contacted.insert(p.url.absoluteString) }
+            if await contact(p, timeout: 15) { lastContact[p.url.absoluteString] = Date() }
         }
     }
 
-    /// Contact tot het lukt (max. een paar pogingen)
-    private func ensureContact(_ p: UIPrinter) async -> Bool {
-        for attempt in 0..<3 {
-            if await contact(p, timeout: attempt == 0 ? 6 : 10) {
-                contacted.insert(p.url.absoluteString)
-                return true
+    /// Recent contact gehad? Dan weet iOS de printer nog en kan er direct geprint worden.
+    private func isFresh(_ p: UIPrinter) -> Bool {
+        guard let d = lastContact[p.url.absoluteString] else { return false }
+        return Date().timeIntervalSince(d) < 150
+    }
+
+    /// Alvast contact maken als er een sessie begint, zodat de printknop straks meteen werkt.
+    func prepare() {
+        Task { @MainActor in
+            for profile in PrinterProfile.allCases {
+                guard let p = printer(profile), !isFresh(p) else { continue }
+                if await contact(p, timeout: 15) { lastContact[p.url.absoluteString] = Date() }
             }
+        }
+    }
+
+    /// Alleen contact zoeken als dat een tijd geleden is; anders direct door.
+    private func ensureContact(_ p: UIPrinter) async -> Bool {
+        if isFresh(p) { return true }
+        if await contact(p, timeout: 4) {
+            lastContact[p.url.absoluteString] = Date()
+            return true
         }
         return false
     }

@@ -126,6 +126,7 @@ final class BoothModel: ObservableObject {
 
     private func begin(_ mode: CaptureMode, _ ev: EventConfig) {
         guard task == nil else { return }
+        printer.prepare()      // printer alvast wakker maken terwijl de foto's gemaakt worden
         let id = UUID()
         runId = id
         task = Task { [weak self] in

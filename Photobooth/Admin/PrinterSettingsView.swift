@@ -66,8 +66,10 @@ struct PrinterSettingsView: View {
         defer { busy = false }
         printer.lastError = nil
         message = nil
+        let t0 = Date()
         let ok = await printer.print(sheet: testSheet(profile), copies: 1, profile: profile, jobName: "Photobooth testprint")
-        message = ok ? "Testprint verstuurd." : nil
+        let secs = Date().timeIntervalSince(t0)
+        message = ok ? String(format: "Testprint verstuurd (%.1f s).", secs) : nil
     }
 
     private func testSheet(_ profile: PrinterProfile) -> UIImage {
