@@ -249,7 +249,12 @@ struct EventLEDView: View {
                 try await store.saveLED(d, settings: settings)
                 if draft == d { status = .saved }
             } catch {
-                status = .failed("Niet online opgeslagen – tik om opnieuw te proberen")
+                let reason = error.localizedDescription
+                if reason.contains("404") {
+                    status = .failed("Niet opgeslagen: werk eerst de website bij (nieuwe versie nodig)")
+                } else {
+                    status = .failed("Niet opgeslagen: \(reason) – tik om opnieuw te proberen")
+                }
             }
         }
     }
