@@ -1,0 +1,81 @@
+import SwiftUI
+import UIKit
+
+/// Printers kiezen (via AirPrint) en een testprint maken.
+@MainActor
+struct PrinterSettingsView: View {
+    @EnvironmentObject var printer: PrintService
+    @EnvironmentObject var store: EventStore
+    @EnvironmentObject var settings: AppSettings
+    @State private var busy = false
+    @State private var message: String?
+
+    var body: some View {
+        Form {
+            ForEach(PrinterProfile.allCases) { profile in
+                Section {
+                    HStack {
+                        Text("Printer")
+                        Spacer()
+                        Text(printer.printerName(profile) ?? "Niet ingesteld").foregroundStyle(.secondary)
+                    }
+                    Button("Printer kiezen…") {
+                        if let v = PresentationAnchor.topView() {
+                            printer.pickPrinter(profile, from: v, rect: CGRect(x: v.bounds.midX, y: v.bounds.midY, width: 1, height: 1))
+                        }
+                    }
+                    if printer.printerName(profile) != nil {
+                        Button("Testprint") { Task { await testPrint(profile) } }.disabled(busy)
+                        Button("Vergeten", role: .destructive) { printer.forgetPrinter(profile) }
+                    }
+                } header: { Text(profile.title) }
+            }
+
+            Section {
+                if busy { ProgressView() }
+                if let message { Text(message) }
+                if let err = printer.lastError { Text(err).foregroundStyle(.red).font(.footnote) }
+                if let ev = store.current {
+                    Button("Printteller van dit event op 0 zetten", role: .destructive) { settings.resetPrints(event: ev.id) }
+                }
+            } footer: {
+                Text("De WCM Plus AirPrint-server toont de DNP DS620 als AirPrint-printer. Maak op de server een wachtrij met 4x6 + 2-inch snijden voor strips, en een wachtrij zonder snijden voor 4x6 foto's, en kies die hier.")
+            }
+        }
+        .navigationTitle("Printers")
+    }
+
+    private func testPrint(_ profile: PrinterProfile) async {
+        busy = true
+        defer { busy = false }
+        printer.lastError = nil
+        let layout: PrintLayout
+        if let ev = store.current, ev.layout.printerProfile == profile {
+            layout = ev.layout
+        } else {
+            layout = PrintLayout(format: profile == .strip ? "2x6" : "4x6", orientation: "portrait",
+                                 width: profile == .strip ? 600 : 1200, height: 1800, backgroundColor: "#ffffff",
+                                 backgroundAsset: nil, overlayAsset: nil,
+                                 photos: [PhotoSlot(x: 40, y: 40, w: profile == .strip ? 520 : 1120, h: 390, shot: 1, radius: 0)],
+                                 texts: [TextItem(x: 40, y: 1600, w: profile == .strip ? 520 : 1120, size: 56, color: "#222222", align: "center", text: "Testprint", fontAsset: nil)])
+        }
+        let renderer = StripRenderer(layout: layout,
+                                     background: store.image(asset: layout.backgroundAsset),
+                                     overlay: store.image(asset: layout.overlayAsset),
+                                     fontNames: [:], eventName: store.current?.name ?? "Testprint", eventDate: store.current?.eventDate)
+        let sheet = renderer.printSheet(design: renderer.renderDesign(photos: []))
+        let ok = await printer.print(sheet: sheet, copies: 1, profile: profile, jobName: "Photobooth testprint")
+        message = ok ? "Testprint verstuurd." : nil
+    }
+}
+
+enum PresentationAnchor {
+    /// De bovenste zichtbare view, als anker voor systeemvensters zoals de printerkiezer
+    static func topView() -> UIView? {
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive }
+        var vc = scene?.keyWindow?.rootViewController
+        while let presented = vc?.presentedViewController { vc = presented }
+        return vc?.view
+    }
+}

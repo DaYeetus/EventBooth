@@ -1,0 +1,141 @@
+import Foundation
+
+struct APIError: LocalizedError {
+    let message: String
+    var errorDescription: String? { message }
+}
+
+/// Praat met de website (zie photobooth-private/src/controllers/api.php).
+struct APIClient {
+    let baseURL: URL
+    let key: String
+
+    init?(settings: AppSettings) {
+        let trimmed = settings.serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard settings.isServerConfigured, let url = URL(string: trimmed.hasSuffix("/") ? String(trimmed.dropLast()) : trimmed) else { return nil }
+        baseURL = url
+        key = settings.deviceKey.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static let session: URLSession = {
+        let c = URLSessionConfiguration.default
+        c.timeoutIntervalForRequest = 30
+        c.timeoutIntervalForResource = 1800   // ruim, voor grote startscherm-video's
+        c.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(configuration: c)
+    }()
+
+    private func request(_ path: String, method: String = "GET") -> URLRequest {
+        var r = URLRequest(url: baseURL.appendingPathComponent(path))
+        r.httpMethod = method
+        r.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        r.setValue("application/json", forHTTPHeaderField: "Accept")
+        return r
+    }
+
+    private func check(_ data: Data, _ response: URLResponse) throws {
+        guard let http = response as? HTTPURLResponse else { throw APIError(message: "Geen antwoord van de server") }
+        guard (200..<300).contains(http.statusCode) else {
+            if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let msg = obj["error"] as? String {
+                throw APIError(message: msg)
+            }
+            if http.statusCode == 404 { throw APIError(message: "Niet gevonden (404). Klopt het server-adres?") }
+            throw APIError(message: "Serverfout (\(http.statusCode))")
+        }
+    }
+
+    func ping() async throws -> String {
+        let (data, resp) = try await Self.session.data(for: request("api/v1/ping"))
+        try check(data, resp)
+        let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        return obj?["device"] as? String ?? "?"
+    }
+
+    func events() async throws -> [EventSummary] {
+        let (data, resp) = try await Self.session.data(for: request("api/v1/events"))
+        try check(data, resp)
+        let d = JSONDecoder()
+        d.keyDecodingStrategy = .convertFromSnakeCase
+        return try d.decode(EventsResponse.self, from: data).events
+    }
+
+    /// Ruwe JSON van één event (wordt zo in de cache bewaard)
+    func eventData(id: Int) async throws -> Data {
+        let (data, resp) = try await Self.session.data(for: request("api/v1/events/\(id)"))
+        try check(data, resp)
+        return data
+    }
+
+    struct LEDFavorite: Codable, Identifiable, Hashable {
+        let number: Int
+        let name: String
+        var id: Int { number }
+    }
+
+    private struct FavoritesResponse: Codable { let favorites: [LEDFavorite] }
+
+    /// Favoriete ingebouwde loopjes (gedeeld met de website)
+    func ledFavorites() async throws -> [LEDFavorite] {
+        let (data, resp) = try await Self.session.data(for: request("api/v1/led-favorites"))
+        try check(data, resp)
+        return try JSONDecoder().decode(FavoritesResponse.self, from: data).favorites
+    }
+
+    /// Naam opslaan; een lege naam verwijdert de favoriet. Geeft de nieuwe lijst terug.
+    func saveLEDFavorite(number: Int, name: String) async throws -> [LEDFavorite] {
+        var r = request("api/v1/led-favorites", method: "POST")
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.httpBody = try JSONSerialization.data(withJSONObject: ["number": number, "name": name])
+        let (data, resp) = try await Self.session.data(for: r)
+        try check(data, resp)
+        return try JSONDecoder().decode(FavoritesResponse.self, from: data).favorites
+    }
+
+    func download(_ urlString: String, to dest: URL) async throws {
+        guard let url = URL(string: urlString) else { throw APIError(message: "Ongeldige bestandslink") }
+        var r = URLRequest(url: url)
+        r.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        let (tmp, resp) = try await Self.session.download(for: r)
+        if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            throw APIError(message: "Download mislukt (\(http.statusCode))")
+        }
+        try? FileManager.default.removeItem(at: dest)
+        try FileManager.default.moveItem(at: tmp, to: dest)
+    }
+
+    /// Upload van een sessie. Mag vaker gebeuren met hetzelfde token (de server overschrijft).
+    func uploadSession(eventId: Int, token: String, takenAt: Date, printCount: Int, strip: URL?, photos: [URL],
+                       kind: String? = nil, media: URL? = nil, poster: URL? = nil) async throws {
+        let boundary = "pb-\(UUID().uuidString)"
+        let bodyURL = FileManager.default.temporaryDirectory.appendingPathComponent("upload-\(token).body")
+        _ = FileManager.default.createFile(atPath: bodyURL.path, contents: nil)
+        let fh = try FileHandle(forWritingTo: bodyURL)
+        defer { try? fh.close(); try? FileManager.default.removeItem(at: bodyURL) }
+
+        func field(_ name: String, _ value: String) {
+            fh.write("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n".data(using: .utf8)!)
+        }
+        func file(_ name: String, _ url: URL) throws {
+            let type = ["gif": "image/gif", "mp4": "video/mp4"][url.pathExtension.lowercased()] ?? "image/jpeg"
+            fh.write("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"; filename=\"\(url.lastPathComponent)\"\r\nContent-Type: \(type)\r\n\r\n".data(using: .utf8)!)
+            fh.write(try Data(contentsOf: url))
+            fh.write("\r\n".data(using: .utf8)!)
+        }
+
+        field("token", token)
+        field("taken_at", ISO8601DateFormatter().string(from: takenAt))
+        field("print_count", String(printCount))
+        if let kind { field("kind", kind) }
+        if let strip { try file("strip", strip) }
+        if let media { try file("media", media) }
+        if let poster { try file("poster", poster) }
+        for p in photos { try file("photos[]", p) }
+        fh.write("--\(boundary)--\r\n".data(using: .utf8)!)
+        try fh.close()
+
+        var r = request("api/v1/events/\(eventId)/sessions", method: "POST")
+        r.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        let (data, resp) = try await Self.session.upload(for: r, fromFile: bodyURL)
+        try check(data, resp)
+    }
+}

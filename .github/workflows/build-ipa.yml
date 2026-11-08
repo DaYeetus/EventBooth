@@ -1,0 +1,56 @@
+# Bouwt de iPad-app op een Mac van GitHub (met de nieuwste Xcode) en levert een .ipa op
+# die je met Sideloadly (Windows) op de iPad zet. Starten: tab "Actions" › "iPad-app bouwen" › "Run workflow".
+name: iPad-app bouwen
+
+on:
+  workflow_dispatch:      # handmatig starten met de knop
+  push:
+    branches: [main]      # en automatisch na elke nieuwe upload
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - name: Code ophalen
+        uses: actions/checkout@v4
+
+      - name: Xcode-versie tonen
+        run: xcodebuild -version
+
+      - name: App bouwen (zonder ondertekening; Sideloadly ondertekent met je Apple ID)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project Photobooth.xcodeproj \
+            -target Photobooth \
+            -configuration Release \
+            -sdk iphoneos \
+            SYMROOT="$PWD/build" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build | tee xcodebuild.log | grep -E "error:|warning:|BUILD (SUCCEEDED|FAILED)" || true
+          test -d build/Release-iphoneos/Photobooth.app || { echo "Bouwen mislukt, zie het logbestand"; exit 1; }
+
+      - name: .ipa maken
+        run: |
+          mkdir -p Payload
+          cp -R build/Release-iphoneos/Photobooth.app Payload/
+          zip -qry Photobooth.ipa Payload
+          ls -la Photobooth.ipa
+
+      - name: .ipa beschikbaar maken om te downloaden
+        uses: actions/upload-artifact@v4
+        with:
+          name: Photobooth-ipa
+          path: Photobooth.ipa
+          retention-days: 30
+
+      - name: Logbestand bewaren (ook als het misgaat)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bouwlog
+          path: xcodebuild.log
+          retention-days: 7

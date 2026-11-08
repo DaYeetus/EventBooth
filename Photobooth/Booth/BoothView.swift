@@ -1,0 +1,261 @@
+import SwiftUI
+
+/// Het scherm dat gasten zien.
+@MainActor
+struct BoothView: View {
+    @EnvironmentObject var booth: BoothModel
+    @EnvironmentObject var store: EventStore
+    @EnvironmentObject var camera: CameraController
+    @EnvironmentObject var settings: AppSettings
+
+    @State private var showPin = false
+    @State private var pinOK = false
+    @State private var showAdmin = false
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+
+            if let ev = store.current {
+                CameraPreview(camera: camera, active: !showAdmin)
+                    .ignoresSafeArea()
+                    .opacity(showsCamera ? 1 : 0)
+
+                content(ev)
+                    .transition(.opacity)
+            } else {
+                NoEventView { openAdmin() }
+            }
+
+            // Verborgen beheerknop: houd linksboven 2 seconden ingedrukt
+            Color.clear
+                .frame(width: 110, height: 110)
+                .contentShape(Rectangle())
+                .onLongPressGesture(minimumDuration: 2) { openAdmin() }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .ignoresSafeArea()
+        }
+        .animation(.easeInOut(duration: 0.25), value: booth.phase)
+        .statusBarHidden()
+        .persistentSystemOverlays(.hidden)
+        .sheet(isPresented: $showPin, onDismiss: {
+            if pinOK { showAdmin = true }
+        }) {
+            PinView(pin: settings.adminPin) { ok in
+                pinOK = ok
+                showPin = false
+            }
+        }
+        .fullScreenCover(isPresented: $showAdmin, onDismiss: { booth.enterIdle() }) {
+            AdminView()
+        }
+    }
+
+    private var showsCamera: Bool {
+        switch booth.phase {
+        case .countdown, .flash, .recording: return true
+        default: return false
+        }
+    }
+
+    private func openAdmin() {
+        booth.cancelSession()
+        pinOK = false
+        showPin = true
+    }
+
+    @ViewBuilder
+    private func content(_ ev: EventConfig) -> some View {
+        switch booth.phase {
+        case .idle:
+            AttractView(event: ev)
+                .contentShape(Rectangle())
+                .onTapGesture { booth.start() }
+        case .chooseMode:
+            ModePickerView(event: ev)
+        case let .recording(label, detail, seconds):
+            RecordingOverlay(label: label, detail: detail, seconds: seconds, color: Color(hex: ev.branding.primary)) {
+                booth.stopRecording()
+            }
+        case let .countdown(shot, total, value):
+            CountdownOverlay(shot: shot, total: total, value: value, color: Color(hex: ev.branding.primary))
+        case .flash:
+            Color.white.ignoresSafeArea()   // het scherm helpt mee als extra licht
+        case let .shotPreview(shot, total):
+            ShotPreview(image: booth.lastShot, shot: shot, total: total)
+        case .processing:
+            ProcessingView()
+        case .result:
+            ReviewView(event: ev)
+        case .message(let text):
+            MessageView(text: text)
+        }
+    }
+}
+
+// MARK: - Startscherm
+
+@MainActor
+struct AttractView: View {
+    let event: EventConfig
+    @EnvironmentObject var store: EventStore
+    @State private var pulse = false
+
+    var body: some View {
+        let s = event.settings.start
+        VStack(spacing: 22) {
+            Spacer()
+            // Titel en startknop kunnen uit als ze al in de startvideo/-afbeelding zitten
+            if s.showOverlay ?? true {
+                Text(s.title)
+                    .font(.system(size: 76, weight: .bold, design: .rounded))
+                    .multilineTextAlignment(.center)
+                    .shadow(color: .black.opacity(0.35), radius: 12)
+                if !s.subtitle.isEmpty {
+                    Text(s.subtitle)
+                        .font(.system(size: 32, weight: .medium, design: .rounded))
+                        .multilineTextAlignment(.center)
+                        .shadow(color: .black.opacity(0.3), radius: 8)
+                }
+                Text(s.buttonText)
+                    .font(.system(size: 38, weight: .heavy, design: .rounded))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 64)
+                    .padding(.vertical, 24)
+                    .background(Capsule().fill(Color(hex: event.branding.primary)))
+                    .shadow(color: .black.opacity(0.3), radius: 16, y: 6)
+                    .scaleEffect(pulse ? 1.06 : 1)
+                    .padding(.top, 20)
+            }
+            Spacer()
+        }
+        .foregroundStyle(Color(hex: s.textColor))
+        .padding(60)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            ZStack {
+                Color(hex: s.backgroundColor)
+                if let video = store.videoURL(asset: s.backgroundAsset) {
+                    LoopingVideoView(url: video)
+                } else if let bg = store.image(asset: s.backgroundAsset) {
+                    Image(uiImage: bg)
+                        .resizable()
+                        .scaledToFill()
+                }
+            }
+            .ignoresSafeArea()
+        }
+        .onAppear {
+            withAnimation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true)) { pulse = true }
+        }
+    }
+}
+
+// MARK: - Aftellen
+
+@MainActor
+struct CountdownOverlay: View {
+    let shot: Int
+    let total: Int
+    let value: Int
+    let color: Color
+
+    var body: some View {
+        ZStack {
+            Text("\(value)")
+                .font(.system(size: 260, weight: .black, design: .rounded))
+                .foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.5), radius: 20)
+                .id(value)
+                .transition(.scale(scale: 1.6).combined(with: .opacity))
+            VStack {
+                Text(total > 1 ? "Foto \(shot) van \(total)" : "Kijk in de camera!")
+                    .font(.system(size: 30, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 28)
+                    .padding(.vertical, 12)
+                    .background(Capsule().fill(color.opacity(0.85)))
+                    .padding(.top, 40)
+                Spacer()
+            }
+        }
+        .animation(.spring(response: 0.35, dampingFraction: 0.7), value: value)
+    }
+}
+
+@MainActor
+struct ShotPreview: View {
+    let image: UIImage?
+    let shot: Int
+    let total: Int
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .padding(40)
+            }
+            if shot < total {
+                VStack {
+                    Spacer()
+                    Text("Klaar voor de volgende?")
+                        .font(.system(size: 34, weight: .bold, design: .rounded))
+                        .foregroundStyle(.white)
+                        .padding(.bottom, 50)
+                }
+            }
+        }
+    }
+}
+
+@MainActor
+struct ProcessingView: View {
+    var body: some View {
+        VStack(spacing: 24) {
+            ProgressView().controlSize(.large).tint(.white)
+            Text("Even geduld…")
+                .font(.system(size: 34, weight: .semibold, design: .rounded))
+                .foregroundStyle(.white)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.black)
+    }
+}
+
+@MainActor
+struct MessageView: View {
+    let text: String
+    var body: some View {
+        Text(text)
+            .font(.system(size: 36, weight: .semibold, design: .rounded))
+            .foregroundStyle(.white)
+            .multilineTextAlignment(.center)
+            .padding(60)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.black)
+    }
+}
+
+@MainActor
+struct NoEventView: View {
+    let openAdmin: () -> Void
+    var body: some View {
+        VStack(spacing: 20) {
+            Image(systemName: "camera.aperture")
+                .font(.system(size: 80))
+            Text("Nog geen event ingesteld")
+                .font(.title.bold())
+            Text("Open het beheer om de server te koppelen en een event te kiezen.\nStandaard-pincode: 1234")
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.secondary)
+            Button("Beheer openen", action: openAdmin)
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+        }
+        .foregroundStyle(.white)
+        .padding()
+    }
+}
