@@ -25,7 +25,8 @@ struct EventConfig: Codable, Equatable {
     let clientName: String?
     let eventDate: String?
     let updatedAt: String?
-    let settings: EventSettings
+    let version: String?          // vingerafdruk; verandert als er online iets wijzigt
+    var settings: EventSettings
     let branding: Branding
     let layout: PrintLayout
     let shots: Int

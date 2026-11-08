@@ -86,5 +86,9 @@ struct RootView: View {
             Task { await store.sync(id: id, settings: settings) }   // daarna bijwerken als er internet is
         }
         uploads.kick()
+
+        // Wijzigingen op de website (LED-ring, layout, startscherm) meteen overnemen
+        store.isBusy = { [weak booth] in booth?.isBusy ?? false }
+        store.startAutoRefresh(settings: settings)
     }
 }

@@ -66,6 +66,28 @@ struct APIClient {
         return data
     }
 
+    private struct VersionResponse: Codable { let version: String }
+
+    /// Korte vingerafdruk van het event; goedkoop genoeg om elke paar seconden op te vragen
+    func eventVersion(id: Int) async throws -> String {
+        var r = request("api/v1/events/\(id)/version")
+        r.timeoutInterval = 8
+        let (data, resp) = try await Self.session.data(for: r)
+        try check(data, resp)
+        return try JSONDecoder().decode(VersionResponse.self, from: data).version
+    }
+
+    /// LED-instellingen van een event online opslaan (vanaf de iPad)
+    func saveLED(eventId: Int, _ led: LEDSettings) async throws {
+        var r = request("api/v1/events/\(eventId)/led", method: "POST")
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let e = JSONEncoder()
+        e.keyEncodingStrategy = .convertToSnakeCase
+        r.httpBody = try e.encode(led)
+        let (data, resp) = try await Self.session.data(for: r)
+        try check(data, resp)
+    }
+
     struct LEDFavorite: Codable, Identifiable, Hashable {
         let number: Int
         let name: String

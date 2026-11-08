@@ -39,6 +39,11 @@ struct AdminView: View {
                         Text("Nog geen event gekozen").foregroundStyle(.secondary)
                     }
                     NavigationLink("Event kiezen") { EventPickerView() }
+                    if store.current != nil {
+                        NavigationLink { EventLEDView() } label: {
+                            Label("LED-ring van dit event instellen", systemImage: "sparkles")
+                        }
+                    }
                     if let err = store.lastError {
                         Text(err).font(.footnote).foregroundStyle(.red)
                     }

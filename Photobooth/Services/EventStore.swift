@@ -12,6 +12,11 @@ final class EventStore: ObservableObject {
     @Published var lastError: String?
     @Published private(set) var lastSync: Date?
 
+    /// Zolang dit true geeft (sessie bezig) worden online wijzigingen nog niet doorgevoerd
+    var isBusy: () -> Bool = { false }
+    private var refreshTask: Task<Void, Never>?
+    private var checking = false
+
     private let fm = FileManager.default
     private var imageCache: [Int: UIImage] = [:]
     private var fontNames: [Int: String] = [:]
@@ -74,6 +79,42 @@ final class EventStore: ObservableObject {
         } catch {
             lastError = "Synchroniseren mislukt: \(error.localizedDescription)"
         }
+    }
+
+    // MARK: Live bijwerken
+
+    /// Kijkt elke paar seconden of het event online is aangepast (LED-ring, layout, startscherm...)
+    /// en werkt de photobooth dan meteen bij. Kost bijna niets: alleen een korte vingerafdruk.
+    func startAutoRefresh(settings: AppSettings, every seconds: Double = 4) {
+        guard refreshTask == nil else { return }
+        refreshTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                await self?.checkForChanges(settings: settings)
+            }
+        }
+    }
+
+    func checkForChanges(settings: AppSettings) async {
+        guard !checking, !syncing, !isBusy(), let cfg = current, let api = APIClient(settings: settings) else { return }
+        checking = true
+        defer { checking = false }
+        guard let remote = try? await api.eventVersion(id: cfg.id), remote != cfg.version else { return }
+        guard !isBusy(), current?.id == cfg.id else { return }
+        await sync(id: cfg.id, settings: settings)
+    }
+
+    /// LED-instellingen aanpassen vanaf de iPad: meteen lokaal toepassen én online opslaan.
+    func saveLED(_ led: LEDSettings, settings: AppSettings) async throws {
+        guard let cfg = current else { return }
+        var updated = cfg
+        updated.settings.led = led
+        if updated != cfg { activate(updated) }
+        guard let api = APIClient(settings: settings) else {
+            throw APIError(message: "Geen server ingesteld; alleen op deze iPad toegepast.")
+        }
+        try await api.saveLED(eventId: cfg.id, led)
+        await sync(id: cfg.id, settings: settings)   // nieuwe vingerafdruk + bewaren in de cache
     }
 
     private func activate(_ cfg: EventConfig) {

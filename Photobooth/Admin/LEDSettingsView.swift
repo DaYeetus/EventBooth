@@ -97,6 +97,12 @@ struct LEDSettingsView: View {
 
             Section {
                 NavigationLink {
+                    EventLEDView()
+                } label: {
+                    Label("Verlichting van dit event (startscherm, aftellen, flits)", systemImage: "paintpalette")
+                }
+                .disabled(store.current == nil)
+                NavigationLink {
                     AnimationBrowserView()
                 } label: {
                     Label("Loopjes bekijken en benoemen", systemImage: "sparkles")
