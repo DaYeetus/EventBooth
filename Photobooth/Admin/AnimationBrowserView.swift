@@ -16,6 +16,7 @@ struct AnimationBrowserView: View {
     @State private var message: String?
     @State private var busy = false
     @State private var preview = LEDPreview()
+    @State private var showRecord = false
 
     private var currentFavorite: APIClient.LEDFavorite? { favorites.first { $0.number == number } }
 
@@ -112,6 +113,12 @@ struct AnimationBrowserView: View {
             .frame(width: 340)
         }
         .navigationTitle("Loopjes bekijken")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { showRecord = true } label: { Label("Opname-modus", systemImage: "video") }
+            }
+        }
+        .fullScreenCover(isPresented: $showRecord, onDismiss: { play() }) { RecordModeView() }
         .task { await load() }
         .onAppear {
             if !led.type.animationRange.contains(number) { number = led.type.animationRange.lowerBound }
