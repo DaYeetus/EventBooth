@@ -26,6 +26,14 @@ struct PrinterSettingsView: View {
                     }
                     if printer.printerName(profile) != nil {
                         Button("Testprint") { Task { await testPrint(profile) } }.disabled(busy)
+                        Button("Testprint met printvenster") { testPrintDialog(profile) }.disabled(busy)
+                        Button("Verbinding controleren") {
+                            Task {
+                                busy = true
+                                message = await printer.diagnose(profile)
+                                busy = false
+                            }
+                        }.disabled(busy)
                         Button("Vergeten", role: .destructive) { printer.forgetPrinter(profile) }
                     }
                 } header: { Text(profile.title) }
@@ -33,7 +41,7 @@ struct PrinterSettingsView: View {
 
             Section {
                 if busy { ProgressView() }
-                if let message { Text(message) }
+                if let message { Text(message).font(.footnote).textSelection(.enabled) }
                 if let err = printer.lastError { Text(err).foregroundStyle(.red).font(.footnote) }
                 if let ev = store.current {
                     Button("Printteller van dit event op 0 zetten", role: .destructive) { settings.resetPrints(event: ev.id) }
@@ -43,12 +51,26 @@ struct PrinterSettingsView: View {
             }
         }
         .navigationTitle("Printers")
+        .onAppear { printer.requestLocalNetworkAccess() }
+    }
+
+    private func testPrintDialog(_ profile: PrinterProfile) {
+        printer.lastError = nil
+        message = nil
+        guard let v = PresentationAnchor.topView() else { return }
+        printer.printWithDialog(sheet: testSheet(profile), profile: profile, from: v)
     }
 
     private func testPrint(_ profile: PrinterProfile) async {
         busy = true
         defer { busy = false }
         printer.lastError = nil
+        message = nil
+        let ok = await printer.print(sheet: testSheet(profile), copies: 1, profile: profile, jobName: "Photobooth testprint")
+        message = ok ? "Testprint verstuurd." : nil
+    }
+
+    private func testSheet(_ profile: PrinterProfile) -> UIImage {
         let layout: PrintLayout
         if let ev = store.current, ev.layout.printerProfile == profile {
             layout = ev.layout
@@ -63,9 +85,7 @@ struct PrinterSettingsView: View {
                                      background: store.image(asset: layout.backgroundAsset),
                                      overlay: store.image(asset: layout.overlayAsset),
                                      fontNames: [:], eventName: store.current?.name ?? "Testprint", eventDate: store.current?.eventDate)
-        let sheet = renderer.printSheet(design: renderer.renderDesign(photos: []))
-        let ok = await printer.print(sheet: sheet, copies: 1, profile: profile, jobName: "Photobooth testprint")
-        message = ok ? "Testprint verstuurd." : nil
+        return renderer.printSheet(design: renderer.renderDesign(photos: []))
     }
 }
 
