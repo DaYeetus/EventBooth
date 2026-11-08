@@ -184,6 +184,28 @@ struct AnimationBrowserView: View {
 /// Effect, kleuren (met gaten) en snelheid van het voorbeeld van een loopje
 struct PreviewEditor: View {
     @Binding var preview: LEDPreview
+    @State private var dropTarget: Int?
+
+    private func move(_ from: Int, to: Int) {
+        guard from != to, preview.colors.indices.contains(from), preview.colors.indices.contains(to) else { return }
+        withAnimation(.easeInOut(duration: 0.2)) {
+            let c = preview.colors.remove(at: from)
+            preview.colors.insert(c, at: to)
+        }
+        dropTarget = nil
+    }
+
+    @ViewBuilder
+    private func chipFace(_ i: Int) -> some View {
+        if preview.colors[safe: i] == "off" {
+            RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(style: StrokeStyle(lineWidth: 2, dash: [4]))
+                .foregroundStyle(.secondary)
+                .overlay(Text("gat").font(.caption2).foregroundStyle(.secondary))
+        } else {
+            RoundedRectangle(cornerRadius: 8).fill(Color(hex: preview.colors[safe: i] ?? "#ffffff"))
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -194,8 +216,25 @@ struct PreviewEditor: View {
 
             Text("Kleuren").font(.subheadline.bold())
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 64), spacing: 10)], alignment: .leading, spacing: 10) {
-                ForEach(preview.colors.indices, id: \.self) { i in chip(i) }
+                ForEach(preview.colors.indices, id: \.self) { i in
+                    chip(i)
+                        .padding(4)
+                        .background(RoundedRectangle(cornerRadius: 10)
+                            .stroke(dropTarget == i ? Color.accentColor : .clear, lineWidth: 2))
+                        .draggable("pbcolor:\(i)") {
+                            chipFace(i).frame(width: 44, height: 44)
+                        }
+                        .dropDestination(for: String.self) { items, _ in
+                            guard let s = items.first, s.hasPrefix("pbcolor:"), let from = Int(s.dropFirst(8)) else { return false }
+                            move(from, to: i)
+                            return true
+                        } isTargeted: { on in
+                            if on { dropTarget = i } else if dropTarget == i { dropTarget = nil }
+                        }
+                }
             }
+            Text("Houd een kleur of gat vast en sleep hem naar een andere plek om de volgorde te veranderen.")
+                .font(.caption).foregroundStyle(.secondary)
             HStack {
                 Button { add("#ffffff") } label: { Label("Kleur", systemImage: "plus") }
                 Button { add("off") } label: { Label("Gat", systemImage: "plus") }

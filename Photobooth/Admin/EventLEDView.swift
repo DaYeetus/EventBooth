@@ -143,6 +143,7 @@ struct EventLEDView: View {
         let count = draft?.idleColors.count ?? 0
         ForEach(0..<count, id: \.self) { i in
             HStack {
+                Image(systemName: "line.3.horizontal").foregroundStyle(.secondary)
                 ColorPicker("Kleur \(i + 1)", selection: colorBinding(i), supportsOpacity: false)
                 if count > 1 {
                     Button(role: .destructive) { removeColor(i) } label: {
@@ -153,8 +154,17 @@ struct EventLEDView: View {
                 }
             }
         }
+        .onMove { from, to in
+            guard var d = draft else { return }
+            d.idleColors.move(fromOffsets: from, toOffset: to)
+            draft = d
+            changed()
+        }
         if count < 8 {
             Button { addColor() } label: { Label("Kleur toevoegen", systemImage: "plus") }
+        }
+        if count > 1 {
+            Text("Houd een kleur vast en sleep hem om de volgorde te veranderen.").font(.caption).foregroundStyle(.secondary)
         }
         Stepper("Per kleur: \(draft?.cycleSeconds ?? 0) s", value: binding(\.cycleSeconds), in: 1...30)
     }
