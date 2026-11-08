@@ -57,39 +57,31 @@ final class PrintService: NSObject, ObservableObject {
         controller.printInfo = info
         controller.delegate = self
         controller.showsNumberOfCopies = false
-        // Eén item per exemplaar; de printer krijgt zo meerdere pagina's in één opdracht
         controller.printingItem = nil
         controller.printingItems = Array(repeating: sheet, count: copies)
 
-        return await withCheckedContinuation { cont in
-            let started = controller.print(to: printer) { _, completed, error in
-                if let error {
-                    self.lastError = "Printen mislukt: \(error.localizedDescription)"
-                } else if !completed {
-                    self.lastError = "De printer \(printer.displayName) nam de opdracht niet aan. " + Self.hint
-                }
-                cont.resume(returning: completed && error == nil)
+        let (ok, err) = await withCheckedContinuation { (cont: CheckedContinuation<(Bool, String?), Never>) in
+            let handler = PrintCallbacks.printHandler { ok, err in
+                DispatchQueue.main.async { cont.resume(returning: (ok, err)) }
             }
-            if !started {
-                self.lastError = "Printen kon niet starten. " + Self.hint
-                cont.resume(returning: false)
+            if !controller.print(to: printer, completionHandler: handler) {
+                handler(controller, false, nil)
             }
         }
+        if !ok {
+            lastError = err.map { "Printen mislukt: \($0)" } ?? "De printer \(printer.displayName) nam de opdracht niet aan. " + Self.hint
+        }
+        return ok
     }
 
     static let hint = "Controleer of de iPad op hetzelfde wifi-netwerk zit als de printserver, en of 'Lokaal netwerk' aan staat bij Instellingen › Privacy en beveiliging › Lokaal netwerk › Photobooth."
 
     /// Contact met de printer zoeken, maximaal `timeout` seconden.
     func contact(_ printer: UIPrinter, timeout: Double = 8) async -> Bool {
-        await withCheckedContinuation { cont in
-            var done = false
-            func finish(_ ok: Bool) {
-                guard !done else { return }
-                done = true
-                cont.resume(returning: ok)
+        await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
+            PrintCallbacks.contact(printer, timeout: timeout) { ok in
+                DispatchQueue.main.async { cont.resume(returning: ok) }
             }
-            printer.contactPrinter { ok in DispatchQueue.main.async { finish(ok) } }
-            DispatchQueue.main.asyncAfter(deadline: .now() + timeout) { finish(false) }
         }
     }
 
@@ -119,15 +111,14 @@ final class PrintService: NSObject, ObservableObject {
         controller.delegate = self
         controller.printingItems = nil
         controller.printingItem = sheet
-        controller.present(from: CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1), in: view, animated: true) { _, completed, error in
-            if let error { self.lastError = "Printen mislukt: \(error.localizedDescription)" }
-            else if completed {
-                // Printer die in het venster is gekozen meteen onthouden
-                if let url = controller.printInfo?.printerID, URL(string: url) != nil {
-                    self.settings.printerURLs[profile.rawValue] = url
+        let handler = PrintCallbacks.printHandler { ok, err in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    if let err { self.lastError = "Printen mislukt: \(err)" }
                 }
             }
         }
+        controller.present(from: CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1), in: view, animated: true, completionHandler: handler)
     }
 
     // MARK: Toestemming lokaal netwerk
@@ -138,12 +129,9 @@ final class PrintService: NSObject, ObservableObject {
     /// systeemvenster en doet dat niet namens ons, dus we zoeken hier kort zelf naar AirPrint-printers.
     func requestLocalNetworkAccess() {
         guard browser == nil else { return }
-        let b = NWBrowser(for: .bonjour(type: "_ipp._tcp", domain: nil), using: .tcp)
-        b.stateUpdateHandler = { _ in }
-        b.browseResultsChangedHandler = { _, _ in }
-        b.start(queue: .main)
-        browser = b
-        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
+        browser = PrintCallbacks.startBrowser()
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 10_000_000_000)
             self?.browser?.cancel()
             self?.browser = nil
         }
@@ -153,6 +141,56 @@ final class PrintService: NSObject, ObservableObject {
 extension PrintService: UIPrintInteractionControllerDelegate {
     /// Kies papier van 4 × 6 inch (288 × 432 punten). De printer(server) bepaalt of er gesneden wordt.
     nonisolated func printInteractionController(_ printInteractionController: UIPrintInteractionController, choosePaper paperList: [UIPrintPaper]) -> UIPrintPaper {
-        UIPrintPaper.bestPaper(forPageSize: CGSize(width: 288, height: 432), withPapersFrom: paperList)
+        let want = CGSize(width: 288, height: 432)
+        // Zelf het dichtstbijzijnde formaat kiezen (staand of liggend), zonder op bestPaper te vertrouwen
+        func diff(_ p: UIPrintPaper) -> CGFloat {
+            let s = p.paperSize
+            return min(abs(s.width - want.width) + abs(s.height - want.height),
+                       abs(s.width - want.height) + abs(s.height - want.width))
+        }
+        if let best = paperList.min(by: { diff($0) < diff($1) }) { return best }
+        return UIPrintPaper.bestPaper(forPageSize: want, withPapersFrom: paperList)
+    }
+}
+
+
+/// Alle terugroep-functies van UIKit/Network staan hier, buiten de MainActor. UIKit roept ze soms
+/// op een achtergrond-thread aan; zo kan dat nooit een crash geven, en elke callback telt maar één keer.
+enum PrintCallbacks {
+    final class Once: @unchecked Sendable {
+        private let lock = NSLock()
+        private var fired = false
+        func fire() -> Bool {
+            lock.lock(); defer { lock.unlock() }
+            if fired { return false }
+            fired = true
+            return true
+        }
+    }
+
+    nonisolated static func printHandler(_ done: @escaping @Sendable (Bool, String?) -> Void) -> UIPrintInteractionController.CompletionHandler {
+        let once = Once()
+        return { _, completed, error in
+            guard once.fire() else { return }
+            done(completed && error == nil, error?.localizedDescription)
+        }
+    }
+
+    nonisolated static func contact(_ printer: UIPrinter, timeout: Double, _ done: @escaping @Sendable (Bool) -> Void) {
+        let once = Once()
+        printer.contactPrinter { ok in
+            if once.fire() { done(ok) }
+        }
+        DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
+            if once.fire() { done(false) }
+        }
+    }
+
+    nonisolated static func startBrowser() -> NWBrowser {
+        let b = NWBrowser(for: .bonjour(type: "_ipp._tcp", domain: nil), using: .tcp)
+        b.stateUpdateHandler = { _ in }
+        b.browseResultsChangedHandler = { _, _ in }
+        b.start(queue: DispatchQueue.global())
+        return b
     }
 }

@@ -11,6 +11,7 @@ struct PhotoboothApp: App {
     @StateObject private var booth: BoothModel
 
     init() {
+        CrashLog.install()
         let settings = AppSettings()
         let store = EventStore()
         let camera = CameraController()

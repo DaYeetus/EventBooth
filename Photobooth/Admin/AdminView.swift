@@ -9,6 +9,7 @@ struct AdminView: View {
     @EnvironmentObject var uploads: UploadQueue
     @EnvironmentObject var led: LEDController
     @EnvironmentObject var printer: PrintService
+    @State private var crashText: String? = CrashLog.last
 
     var body: some View {
         NavigationStack {
@@ -47,6 +48,14 @@ struct AdminView: View {
                     if let err = store.lastError {
                         Text(err).font(.footnote).foregroundStyle(.red)
                     }
+                }
+
+                if let crash = crashText {
+                    Section {
+                        Text(crash).font(.system(.caption2, design: .monospaced)).textSelection(.enabled).lineLimit(12)
+                        ShareLink(item: crash) { Label("Doorsturen", systemImage: "square.and.arrow.up") }
+                        Button("Wissen", role: .destructive) { CrashLog.clear(); crashText = nil }
+                    } header: { Text("App is vorige keer afgesloten") }
                 }
 
                 Section("Apparatuur") {
