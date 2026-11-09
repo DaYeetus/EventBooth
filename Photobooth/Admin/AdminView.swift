@@ -41,6 +41,9 @@ struct AdminView: View {
                     }
                     NavigationLink("Event kiezen") { EventPickerView() }
                     if store.current != nil {
+                        NavigationLink { EventEditView() } label: {
+                            Label("Event bewerken (gegevens, startscherm, printje)", systemImage: "square.and.pencil")
+                        }
                         NavigationLink { EventLEDView() } label: {
                             Label("LED-ring van dit event instellen", systemImage: "sparkles")
                         }
@@ -181,35 +184,162 @@ struct EventPickerView: View {
     @State private var events: [EventSummary] = []
     @State private var loading = true
     @State private var error: String?
+    @State private var search = ""
+    @AppStorage("eventSort") private var sort = "eerstvolgend"
+    @AppStorage("eventShowPast") private var showPast = false
+    @State private var duplicating: EventSummary?
+    @State private var copyName = ""
+    @State private var info: String?
+
+    private static let iso: DateFormatter = {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+
+    private func date(_ e: EventSummary) -> Date? { e.eventDate.flatMap { Self.iso.date(from: $0) } }
+
+    /// Dagen tot het event (0 = vandaag, negatief = geweest)
+    private func days(_ e: EventSummary) -> Int? {
+        guard let d = date(e) else { return nil }
+        let cal = Calendar.current
+        return cal.dateComponents([.day], from: cal.startOfDay(for: Date()), to: cal.startOfDay(for: d)).day
+    }
+
+    private var filtered: [EventSummary] {
+        let words = search.lowercased().split(separator: " ").map(String.init)
+        let list = events.filter { e in
+            if !showPast, let d = days(e), d < -3 { return false }
+            guard !words.isEmpty else { return true }
+            let hay = [e.name, e.clientName ?? "", e.location ?? "", DateText.long(e.eventDate), e.eventDate ?? "", shortDate(e)]
+                .joined(separator: " ").lowercased()
+            return words.allSatisfy { hay.contains($0) }
+        }
+        switch sort {
+        case "naam":
+            return list.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        case "nieuwste":
+            return list.sorted { (date($0) ?? .distantPast) > (date($1) ?? .distantPast) }
+        default:
+            // Eerst wat nog komt (eerstvolgende bovenaan), dan zonder datum, dan wat geweest is (recentste eerst)
+            func group(_ e: EventSummary) -> Int { guard let d = days(e) else { return 1 }; return d >= 0 ? 0 : 2 }
+            return list.sorted { a, b in
+                let ga = group(a), gb = group(b)
+                if ga != gb { return ga < gb }
+                let da = date(a) ?? .distantPast, db = date(b) ?? .distantPast
+                return ga == 0 ? da < db : da > db
+            }
+        }
+    }
+
+    private func shortDate(_ e: EventSummary) -> String {
+        guard let d = date(e) else { return "" }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "nl_NL")
+        f.dateFormat = "EEE d-MM-yyyy"
+        return f.string(from: d)
+    }
+
+    private func whenText(_ e: EventSummary) -> String? {
+        guard let d = days(e) else { return nil }
+        switch d {
+        case 0: return "vandaag"
+        case 1: return "morgen"
+        case 2...60: return "over \(d) dagen"
+        case ..<0: return "geweest"
+        default: return nil
+        }
+    }
 
     var body: some View {
         List {
+            Section {
+                Picker("Sorteren", selection: $sort) {
+                    Text("Eerstvolgende bovenaan").tag("eerstvolgend")
+                    Text("Datum: laatste eerst").tag("nieuwste")
+                    Text("Naam A–Z").tag("naam")
+                }
+                Toggle("Ook voorbije events tonen", isOn: $showPast)
+                    .onChange(of: showPast) { _, _ in Task { await load() } }
+            }
             if loading { ProgressView() }
             if let error { Text(error).foregroundStyle(.red) }
-            ForEach(events) { ev in
+            if let info { Text(info).foregroundStyle(.green) }
+            ForEach(filtered) { ev in
                 Button {
                     Task {
                         await store.sync(id: ev.id, settings: settings)
                         if store.current?.id == ev.id { dismiss() }
                     }
                 } label: {
-                    HStack {
-                        VStack(alignment: .leading) {
+                    HStack(spacing: 14) {
+                        VStack(spacing: 0) {
+                            if let d = date(ev) {
+                                Text(d.formatted(.dateTime.day())).font(.title2.bold())
+                                Text(d.formatted(.dateTime.month(.abbreviated).locale(Locale(identifier: "nl_NL")))).font(.caption).textCase(.uppercase)
+                            } else {
+                                Image(systemName: "calendar.badge.questionmark").font(.title2)
+                            }
+                        }
+                        .frame(width: 54)
+                        .foregroundStyle((days(ev) ?? 0) < 0 ? .secondary : .primary)
+                        VStack(alignment: .leading, spacing: 2) {
                             Text(ev.name).font(.headline)
-                            Text([DateText.long(ev.eventDate), ev.location ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
+                            Text([shortDate(ev), ev.location ?? "", ev.clientName ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
                                 .font(.subheadline).foregroundStyle(.secondary)
                         }
                         Spacer()
+                        if let w = whenText(ev) {
+                            Text(w).font(.caption.bold())
+                                .foregroundStyle((days(ev) ?? 99) <= 7 && (days(ev) ?? -1) >= 0 ? Color.pink : .secondary)
+                        }
                         if store.current?.id == ev.id { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
                     }
                 }
                 .disabled(store.syncing)
+                .swipeActions(edge: .trailing) {
+                    Button { startDuplicate(ev) } label: { Label("Dupliceren", systemImage: "plus.square.on.square") }.tint(.blue)
+                }
+                .contextMenu {
+                    Button { startDuplicate(ev) } label: { Label("Dupliceren (alle instellingen)", systemImage: "plus.square.on.square") }
+                }
+            }
+            if !loading && filtered.isEmpty && error == nil {
+                Text(search.isEmpty ? "Geen events gevonden." : "Niets gevonden voor \"\(search)\".").foregroundStyle(.secondary)
             }
         }
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Zoek op naam, klant, locatie of datum")
         .overlay { if store.syncing { ProgressView("Downloaden…").padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12)) } }
         .navigationTitle("Event kiezen")
         .task { await load() }
         .refreshable { await load() }
+        .alert("Event dupliceren", isPresented: Binding(get: { duplicating != nil }, set: { if !$0 { duplicating = nil } })) {
+            TextField("Naam van de kopie", text: $copyName)
+            Button("Dupliceren") { Task { await duplicate() } }
+            Button("Annuleren", role: .cancel) { duplicating = nil }
+        } message: {
+            Text("Alle instellingen, de printlayout, het startscherm, de LED-ring en alle bestanden gaan mee. De datum vul je daarna in bij Event bewerken (of op de website).")
+        }
+    }
+
+    private func startDuplicate(_ ev: EventSummary) {
+        copyName = "Kopie van \(ev.name)"
+        duplicating = ev
+    }
+
+    private func duplicate() async {
+        guard let src = duplicating, let api = APIClient(settings: settings) else { return }
+        duplicating = nil
+        do {
+            _ = try await api.duplicateEvent(id: src.id, name: copyName, date: nil)
+            await load()
+            info = "Kopie \"\(copyName)\" gemaakt (zonder datum). Tik erop om hem te kiezen."
+            search = ""
+        } catch {
+            self.error = "Dupliceren mislukt: \(error.localizedDescription)"
+        }
     }
 
     private func load() async {
@@ -221,8 +351,8 @@ struct EventPickerView: View {
         loading = true
         defer { loading = false }
         do {
-            events = try await api.events()
-            error = events.isEmpty ? "Geen komende events gevonden op de website." : nil
+            events = try await api.events(all: showPast)
+            error = events.isEmpty ? "Geen events gevonden op de website." : nil
         } catch {
             self.error = error.localizedDescription
         }

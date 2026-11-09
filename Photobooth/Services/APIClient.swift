@@ -51,8 +51,13 @@ struct APIClient {
         return obj?["device"] as? String ?? "?"
     }
 
-    func events() async throws -> [EventSummary] {
-        let (data, resp) = try await Self.session.data(for: request("api/v1/events"))
+    func events(all: Bool = false) async throws -> [EventSummary] {
+        var r = request("api/v1/events")
+        if all, var c = URLComponents(url: r.url!, resolvingAgainstBaseURL: false) {
+            c.queryItems = [URLQueryItem(name: "all", value: "1")]
+            r.url = c.url
+        }
+        let (data, resp) = try await Self.session.data(for: r)
         try check(data, resp)
         let d = JSONDecoder()
         d.keyDecodingStrategy = .convertFromSnakeCase
@@ -129,6 +134,60 @@ struct APIClient {
         }
         try? FileManager.default.removeItem(at: dest)
         try FileManager.default.moveItem(at: tmp, to: dest)
+    }
+
+    // MARK: Event aanpassen vanaf de iPad
+
+    /// Velden van het event aanpassen (alleen wat in `fields` staat)
+    func updateEvent(id: Int, _ fields: [String: Any]) async throws {
+        var r = request("api/v1/events/\(id)/info", method: "POST")
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.httpBody = try JSONSerialization.data(withJSONObject: fields)
+        let (data, resp) = try await Self.session.data(for: r)
+        try check(data, resp)
+    }
+
+    /// Kopie van een event met alles erop en eraan; geeft het nieuwe id terug
+    func duplicateEvent(id: Int, name: String?, date: String?) async throws -> Int {
+        var r = request("api/v1/events/\(id)/duplicate", method: "POST")
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        var body: [String: Any] = [:]
+        if let name, !name.isEmpty { body["name"] = name }
+        if let date { body["event_date"] = date }
+        r.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let (data, resp) = try await Self.session.data(for: r)
+        try check(data, resp)
+        let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        guard let newId = obj?["id"] as? Int else { throw APIError(message: "Onverwacht antwoord van de server") }
+        return newId
+    }
+
+    /// Startscherm (foto/mp4) of printontwerp uploaden. Geeft de melding van de server terug.
+    func uploadEventMedia(id: Int, purpose: String, file: URL, mime: String, fields: [String: String] = [:]) async throws -> String {
+        let boundary = "pb-\(UUID().uuidString)"
+        let bodyURL = FileManager.default.temporaryDirectory.appendingPathComponent("media-\(UUID().uuidString).body")
+        _ = FileManager.default.createFile(atPath: bodyURL.path, contents: nil)
+        let fh = try FileHandle(forWritingTo: bodyURL)
+        defer { try? fh.close(); try? FileManager.default.removeItem(at: bodyURL) }
+        func field(_ name: String, _ value: String) {
+            fh.write("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n".data(using: .utf8)!)
+        }
+        field("purpose", purpose)
+        for (k, v) in fields { field(k, v) }
+        let safeName = file.lastPathComponent.replacingOccurrences(of: "\"", with: "")
+        fh.write("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(safeName)\"\r\nContent-Type: \(mime)\r\n\r\n".data(using: .utf8)!)
+        let src = try FileHandle(forReadingFrom: file)
+        while let chunk = try src.read(upToCount: 4 << 20), !chunk.isEmpty { fh.write(chunk) }
+        try src.close()
+        fh.write("\r\n--\(boundary)--\r\n".data(using: .utf8)!)
+        try fh.close()
+
+        var r = request("api/v1/events/\(id)/media", method: "POST")
+        r.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        let (data, resp) = try await Self.session.upload(for: r, fromFile: bodyURL)
+        try check(data, resp)
+        let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        return obj?["message"] as? String ?? "Geüpload."
     }
 
     /// Upload van een sessie. Mag vaker gebeuren met hetzelfde token (de server overschrijft).

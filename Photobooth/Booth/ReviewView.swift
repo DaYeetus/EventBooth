@@ -12,20 +12,22 @@ struct ReviewView: View {
     var body: some View {
         GeometryReader { geo in
             let landscape = geo.size.width > geo.size.height
-            let layout = landscape ? AnyLayout(HStackLayout(spacing: 60)) : AnyLayout(VStackLayout(spacing: 40))
+            let layout = landscape ? AnyLayout(HStackLayout(spacing: 40)) : AnyLayout(VStackLayout(spacing: 24))
             layout {
                 if let r = booth.result {
                     resultMedia(r)
                         .aspectRatio(r.design.size.width / max(1, r.design.size.height), contentMode: .fit)
                         .clipShape(RoundedRectangle(cornerRadius: r.kind == .photo ? 0 : 18))
                         .shadow(color: .black.opacity(0.5), radius: 24, y: 10)
-                        .frame(maxWidth: landscape ? geo.size.width * 0.45 : .infinity,
-                               maxHeight: landscape ? .infinity : geo.size.height * 0.5)
+                        // Zo groot mogelijk, zodat gasten hun foto goed kunnen bekijken
+                        .frame(maxWidth: landscape ? geo.size.width * 0.58 : .infinity,
+                               maxHeight: landscape ? .infinity : geo.size.height * (booth.showQR ? 0.5 : 0.66))
                 }
                 side
-                    .frame(maxWidth: landscape ? geo.size.width * 0.42 : .infinity)
+                    .frame(maxWidth: landscape ? geo.size.width * 0.36 : .infinity)
             }
-            .padding(50)
+            .padding(.horizontal, 28)
+            .padding(.vertical, 24)
             .frame(width: geo.size.width, height: geo.size.height)
         }
         .background(Color.black.ignoresSafeArea())
