@@ -119,6 +119,26 @@ struct EventEditView: View {
                 Text("Upload je complete printje (liefst PNG met doorzichtige vakken voor de foto's). Het formaat (2x6, 2x2x6 of 4x6) en de fotovakken worden automatisch herkend, net als 'Printje importeren' op de website.")
             }
 
+            Section {
+                HStack {
+                    Spacer()
+                    if let qr = QRCode.image(for: "https://www.eventvrienden.nl/Photobooth/s/voorbeeld", size: 400,
+                                             logo: store.image(asset: ev.branding.qrLogoAsset)) {
+                        Image(uiImage: qr).interpolation(.none).resizable().frame(width: 180, height: 180)
+                            .padding(10).background(RoundedRectangle(cornerRadius: 12).fill(.white))
+                    }
+                    Spacer()
+                }
+                pickButtons(.qrlogo)
+                if ev.branding.qrLogoAsset != nil {
+                    Button("Logo uit de QR-code halen", role: .destructive) {
+                        Task { await save(["qr_logo_asset": NSNull()], done: "QR-code is weer zonder logo.") }
+                    }
+                }
+            } header: { Text("Logo in de QR-code") } footer: {
+                Text("Een klein logo in het midden van de QR-code op het resultaatscherm. Het best: een vierkant logo als PNG. De code krijgt automatisch extra foutcorrectie, zodat hij gewoon blijft scannen. Test hem even met je telefoon.")
+            }
+
             Section("Soorten opnames") {
                 let m = ev.settings.modes ?? ModeSettings()
                 modeToggle("Foto's (printbaar)", m.photo, key: "photo")
@@ -246,7 +266,7 @@ struct EventEditView: View {
 // MARK: - Bestanden klaarmaken voor upload
 
 enum MediaPrep {
-    enum Purpose: String { case start, print }
+    enum Purpose: String { case start, print, qrlogo }
 
     struct Prepared {
         let url: URL
@@ -311,7 +331,7 @@ enum MediaPrep {
         }
         guard let img = UIImage(data: data) else { throw Failure(message: "Dit bestand is geen bruikbare afbeelding.") }
         // Printontwerp: PNG (houdt doorzichtigheid). Startscherm: JPEG (kleiner).
-        if purpose == .print, let png = img.pngData() {
+        if purpose != .start, let png = img.pngData() {
             let url = tempURL(ext: "png")
             try png.write(to: url)
             return Prepared(url: url, mime: "image/png")

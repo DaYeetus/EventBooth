@@ -177,6 +177,7 @@ struct Branding: Codable, Equatable {
     var text: String
     var logoAsset: Int?
     var fontAsset: Int?
+    var qrLogoAsset: Int?           // klein logo in het midden van de QR-code (nil = zonder)
 }
 
 struct PrintLayout: Codable, Equatable {

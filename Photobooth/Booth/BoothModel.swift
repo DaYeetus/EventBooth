@@ -311,7 +311,7 @@ final class BoothModel: ObservableObject {
         printer.preparePrint(sheet)    // alvast als JPEG klaarzetten voor de printknop
         result = SessionResult(kind: .photo, token: token, design: design, sheet: sheet, mediaURL: nil,
                                gifFrames: [], gifFrameDelay: 0, shareURL: shareURL,
-                               qr: shareURL.flatMap { QRCode.image(for: $0.absoluteString) },
+                               qr: shareURL.flatMap { QRCode.image(for: $0.absoluteString, logo: store.image(asset: ev.branding.qrLogoAsset)) },
                                eventId: ev.id, eventName: ev.name, takenAt: takenAt,
                                printProfile: ev.layout.printerProfile,
                                printAllowed: s.print.enabled && maxCopies > 0,
@@ -431,7 +431,7 @@ final class BoothModel: ObservableObject {
         let shareURL = ev.shareURL(token: token)
         result = SessionResult(kind: mode, token: token, design: poster, sheet: nil, mediaURL: mediaURL,
                                gifFrames: gifFrames, gifFrameDelay: gifDelay, shareURL: shareURL,
-                               qr: shareURL.flatMap { QRCode.image(for: $0.absoluteString) },
+                               qr: shareURL.flatMap { QRCode.image(for: $0.absoluteString, logo: store.image(asset: ev.branding.qrLogoAsset)) },
                                eventId: ev.id, eventName: ev.name, takenAt: takenAt,
                                printProfile: ev.layout.printerProfile, printAllowed: false,
                                maxCopies: 0, allowRetake: s.capture.retake)
