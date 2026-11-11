@@ -136,6 +136,17 @@ struct APIClient {
         try FileManager.default.moveItem(at: tmp, to: dest)
     }
 
+    /// Printlog en crashmelding online zetten (alleen zichtbaar op de ontwikkelaarspagina)
+    func uploadDevLog(printlog: String, crash: String?) async throws {
+        var r = request("api/v1/devlog", method: "POST")
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        var body: [String: Any] = ["printlog": printlog]
+        if let crash { body["crash"] = crash }
+        r.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let (data, resp) = try await Self.session.data(for: r)
+        try check(data, resp)
+    }
+
     // MARK: Event aanpassen vanaf de iPad
 
     /// Velden van het event aanpassen (alleen wat in `fields` staat)

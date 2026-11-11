@@ -10,6 +10,7 @@ struct AdminView: View {
     @EnvironmentObject var led: LEDController
     @EnvironmentObject var printer: PrintService
     @State private var crashText: String? = CrashLog.last
+    // (bijwerken als je terugkomt uit het ontwikkelaarsmenu)
 
     var body: some View {
         NavigationStack {
@@ -57,12 +58,11 @@ struct AdminView: View {
                     }
                 }
 
-                if let crash = crashText {
+                if crashText != nil {
                     Section {
-                        Text(crash).font(.system(.caption2, design: .monospaced)).textSelection(.enabled).lineLimit(12)
-                        ShareLink(item: crash) { Label("Doorsturen", systemImage: "square.and.arrow.up") }
-                        Button("Wissen", role: .destructive) { CrashLog.clear(); crashText = nil }
-                    } header: { Text("App is vorige keer afgesloten") }
+                        Label("De app is de vorige keer onverwacht afgesloten. Details staan bij Ontwikkelaar.", systemImage: "exclamationmark.triangle")
+                            .font(.footnote).foregroundStyle(.orange)
+                    }
                 }
 
                 Section("Apparatuur") {
@@ -107,6 +107,12 @@ struct AdminView: View {
                 Section("Beveiliging") {
                     NavigationLink("Pincode wijzigen") { PinChangeView() }
                 }
+
+                Section {
+                    NavigationLink { DevGateView() } label: {
+                        Label("Ontwikkelaar", systemImage: "hammer")
+                    }
+                } footer: { Text("Printlog, crashmeldingen en testinstellingen. Met een aparte pincode.") }
 
                 Section {
                     Text("Tip: zet Begeleide toegang aan (Instellingen › Toegankelijkheid) zodat gasten de app niet kunnen verlaten. Foto's staan ook als back-up in de Bestanden-app onder 'Op mijn iPad › Photobooth'.")

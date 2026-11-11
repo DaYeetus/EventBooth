@@ -156,12 +156,24 @@ final class PrintService: NSObject, ObservableObject {
             return false
         }
 
+        let log = PrintLog.shared
+        let t0 = PrintLog.now()
+        log.add("print", "start: \(copies)× '\(jobName)', profiel \(profile.rawValue), snel printen \(directEnabled ? "aan" : "uit")")
+        defer { log.add("print", "klaar na \(PrintLog.ms(t0)) via \(lastMethod ?? "?")") }
+
         // Snelle route: rechtstreeks naar de printserver
         var copies = copies
-        if directEnabled, let jpeg = Self.jpeg(sheet) {
+        let tj = PrintLog.now()
+        let cachedJPEG = Self.jpegCache.map { $0.0 == ObjectIdentifier(sheet) } ?? false
+        let jpegData = directEnabled ? Self.jpeg(sheet) : nil
+        if let jpegData { log.add("print", "JPEG \(jpegData.count / 1024) KB \(cachedJPEG ? "(al klaar)" : "gemaakt in \(PrintLog.ms(tj))")") }
+        if directEnabled, let jpeg = jpegData {
             var lastFail: String?
             for attempt in 0..<2 {
-                guard let t = await directTarget(printer, refresh: attempt > 0), t.acceptsJPEG else {
+                let ta = PrintLog.now()
+                let target = await directTarget(printer, refresh: attempt > 0)
+                log.add("print", "poging \(attempt + 1): adres \(target.map { "\($0.endpoint)" } ?? "niet gevonden") (\(attempt > 0 ? "opnieuw opgezocht" : "bewaard/onthouden"), \(PrintLog.ms(ta)))")
+                guard let t = target, t.acceptsJPEG else {
                     lastFail = "printserver niet gevonden of ondersteunt geen JPEG"
                     break
                 }
@@ -185,6 +197,7 @@ final class PrintService: NSObject, ObservableObject {
                     return true
                 } catch {
                     lastFail = error.localizedDescription
+                    log.add("print", "poging \(attempt + 1) mislukt: \(error.localizedDescription)")
                 }
             }
             lastMethod = "Via iOS (direct lukte niet: \(lastFail ?? "onbekend"))"
@@ -198,7 +211,11 @@ final class PrintService: NSObject, ObservableObject {
     /// De gewone (tragere) route via de printservice van iOS
     private func printViaIOS(sheet: UIImage, copies: Int, printer: UIPrinter, jobName: String) async -> Bool {
         // Eerst zeker weten dat iOS de printer gevonden heeft; anders blijft de opdracht in de wachtrij hangen.
+        let tc = PrintLog.now()
         let reachable = await ensureContact(printer)
+        PrintLog.shared.add("ios", "contact met printer: \(reachable ? "ok" : "geen antwoord") na \(PrintLog.ms(tc))")
+        let tp = PrintLog.now()
+        defer { PrintLog.shared.add("ios", "iOS-printservice klaar na \(PrintLog.ms(tp))") }
 
         let info = UIPrintInfo(dictionary: nil)
         info.outputType = .photo
@@ -234,7 +251,7 @@ final class PrintService: NSObject, ObservableObject {
     }
 
     /// Printvel als JPEG (exact 1200×1800 px = 4×6 inch op 300 dpi), met een klein geheugen per vel
-    private static var jpegCache: (ObjectIdentifier, Data)?
+    static var jpegCache: (ObjectIdentifier, Data)?
     static func jpeg(_ img: UIImage) -> Data? {
         if let c = jpegCache, c.0 == ObjectIdentifier(img) { return c.1 }
         guard let d = img.jpegData(compressionQuality: 0.93) else { return nil }

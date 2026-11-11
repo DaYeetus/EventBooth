@@ -54,6 +54,7 @@ struct RootView: View {
     @EnvironmentObject var printer: PrintService
     @Environment(\.scenePhase) private var scenePhase
     @State private var started = false
+    @State private var devLog = DevLogUploader()
 
     var body: some View {
         BoothView()
@@ -94,5 +95,7 @@ struct RootView: View {
         // Wijzigingen op de website (LED-ring, layout, startscherm) meteen overnemen
         store.isBusy = { [weak booth] in booth?.isBusy ?? false }
         store.startAutoRefresh(settings: settings)
+        devLog.start(settings: settings)        // printlog online zetten (ontwikkelaarspagina)
+        PrintLog.shared.add("app", "gestart")
     }
 }

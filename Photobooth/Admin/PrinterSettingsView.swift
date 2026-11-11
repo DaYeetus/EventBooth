@@ -40,15 +40,7 @@ struct PrinterSettingsView: View {
             }
 
             Section {
-                Toggle("Snel printen (direct naar de printserver)", isOn: Binding(
-                    get: { printer.directEnabled }, set: { printer.directEnabled = $0 }))
-            } footer: {
-                Text("Stuurt de foto rechtstreeks naar de WCM Plus, zonder de printservice van iOS. Lukt dat niet, dan print hij automatisch via de gewone weg.")
-            }
-
-            Section {
                 if busy { ProgressView() }
-                if let m = printer.lastMethod { Text(m).font(.footnote).foregroundStyle(.secondary) }
                 if let message { Text(message).font(.footnote).textSelection(.enabled) }
                 if let err = printer.lastError { Text(err).foregroundStyle(.red).font(.footnote) }
                 if let ev = store.current {

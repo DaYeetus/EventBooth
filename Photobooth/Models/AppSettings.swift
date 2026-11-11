@@ -34,6 +34,9 @@ final class AppSettings: ObservableObject {
     @Published var deviceKey: String { didSet { Keychain.set(deviceKey, for: "deviceKey") } }
     @Published var selectedEventId: Int? { didSet { defaults.set(selectedEventId, forKey: "selectedEventId") } }
     @Published var adminPin: String { didSet { Keychain.set(adminPin, for: "adminPin") } }
+    /// Aparte pincode voor het ontwikkelaarsmenu ("" = nog niet ingesteld)
+    @Published var devPin: String { didSet { Keychain.set(devPin, for: "devPin") } }
+    @Published var devLogAutoUpload: Bool { didSet { defaults.set(devLogAutoUpload, forKey: "devLogAutoUpload") } }
     @Published var printerURLs: [String: String] { didSet { defaults.set(printerURLs, forKey: "printerURLs") } }
     @Published var printerNames: [String: String] { didSet { defaults.set(printerNames, forKey: "printerNames") } }
     @Published var camera: CameraTuning { didSet { save(camera, "cameraTuning") } }
@@ -46,6 +49,8 @@ final class AppSettings: ObservableObject {
         deviceKey = Keychain.get("deviceKey") ?? ""
         selectedEventId = defaults.object(forKey: "selectedEventId") as? Int
         adminPin = Keychain.get("adminPin") ?? "1234"
+        devPin = Keychain.get("devPin") ?? ""
+        devLogAutoUpload = defaults.object(forKey: "devLogAutoUpload") as? Bool ?? true
         printerURLs = defaults.dictionary(forKey: "printerURLs") as? [String: String] ?? [:]
         printerNames = defaults.dictionary(forKey: "printerNames") as? [String: String] ?? [:]
         ledPeripheralId = defaults.string(forKey: "ledPeripheralId")

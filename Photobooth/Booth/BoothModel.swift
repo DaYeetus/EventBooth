@@ -190,6 +190,7 @@ final class BoothModel: ObservableObject {
         let n = min(max(1, copies), printsLeft)
         guard n > 0 else { return }
         printState = .printing
+        PrintLog.shared.add("booth", "printknop ingedrukt (\(n)×)")
         Task { @MainActor in
             let ok = await printer.print(sheet: sheet, copies: n, profile: r.printProfile,
                                          jobName: "\(r.eventName) \(r.token.prefix(6))")

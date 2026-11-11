@@ -46,6 +46,14 @@ enum DirectIPP {
 
     /// Zoek de printer op het netwerk (Bonjour), het liefst zonder versleuteling (sneller).
     private static func resolveBonjour(name: String, timeout: Double = 3) async -> Target? {
+        let t0 = PrintLog.now()
+        let r = await resolveBonjourInner(name: name, timeout: timeout)
+        PrintLog.shared.add("bonjour", r.map { "\(name) gevonden in \(PrintLog.ms(t0)) (\($0.tls ? "ipps" : "ipp"), /\($0.resource), formaten: \($0.formats.joined(separator: ",")))" }
+                            ?? "\(name) NIET gevonden na \(PrintLog.ms(t0))")
+        return r
+    }
+
+    private static func resolveBonjourInner(name: String, timeout: Double) async -> Target? {
         await withCheckedContinuation { (cont: CheckedContinuation<Target?, Never>) in
             let once = PrintCallbacks.Once()
             let lock = NSLock()
@@ -95,13 +103,23 @@ enum DirectIPP {
 
     /// Kort "ben je er nog?" (Get-Printer-Attributes). Houdt wifi, verbinding en printserver wakker.
     static func ping(_ t: Target, timeout: Double = 5) async -> Bool {
-        (try? await exchange(t, op: 0x000B, jobName: "", document: nil, timeout: timeout, waitForReply: true, onReply: nil)) != nil
+        let t0 = PrintLog.now()
+        do {
+            try await exchange(t, op: 0x000B, jobName: "", document: nil, timeout: timeout, waitForReply: true, onReply: nil)
+            PrintLog.shared.add("ping", "\(t.endpoint) ok in \(PrintLog.ms(t0))")
+            return true
+        } catch {
+            PrintLog.shared.add("ping", "\(t.endpoint) MISLUKT na \(PrintLog.ms(t0)): \(error.localizedDescription)")
+            return false
+        }
     }
 
     /// Zet een Bonjour-adres om naar een vast IP-adres + poort. Bonjour (mDNS) is op veel wifi-netwerken
     /// traag, en iOS vergeet het antwoord na een tijdje weer: dat gaf de 15 seconden vertraging.
     static func pin(_ t: Target, timeout: Double = 10) async -> Target? {
         if case .hostPort = t.endpoint { return t }
+        let t0 = PrintLog.now()
+        defer { PrintLog.shared.add("adres", "Bonjour-naam \(t.label) omzetten naar IP duurde \(PrintLog.ms(t0))") }
         let conn = NWConnection(to: t.endpoint, using: parameters(tls: false))
         let ep: NWEndpoint? = await withCheckedContinuation { cont in
             let once = PrintCallbacks.Once()
@@ -164,6 +182,10 @@ enum DirectIPP {
     private static func exchange(_ t: Target, op: UInt16, jobName: String, document: Data?, timeout: Double,
                                  waitForReply: Bool, onReply: (@Sendable (Result<Void, Failure>) -> Void)?) async throws {
         let conn = NWConnection(to: t.endpoint, using: parameters(tls: t.tls))
+        let t0 = PrintLog.now()
+        let isJob = document != nil
+        func log(_ text: String) { if isJob { PrintLog.shared.add("ipp", text) } }
+        log("verbinden met \(t.endpoint) (\(t.tls ? "ipps" : "ipp")), \(document.map { "\($0.count / 1024) KB" } ?? "")")
         let result: Result<Void, Failure> = await withCheckedContinuation { cont in
             let once = PrintCallbacks.Once()        // terugmelden aan de aanroeper
             let replyOnce = PrintCallbacks.Once()   // antwoord van de printserver (bij niet wachten)
@@ -187,6 +209,10 @@ enum DirectIPP {
                 conn.receive(minimumIncompleteLength: 1, maximumLength: 65536) { data, _, isComplete, error in
                     if let data { received.append(data) }
                     if let status = parse(received) {
+                        switch status {
+                        case .success: log("antwoord printserver: OK na \(PrintLog.ms(t0))")
+                        case .failure(let f): log("antwoord printserver: FOUT \(f.message) na \(PrintLog.ms(t0))")
+                        }
                         finish(status)
                         return
                     }
@@ -201,6 +227,7 @@ enum DirectIPP {
             conn.stateUpdateHandler = { state in
                 switch state {
                 case .ready:
+                    log("verbonden na \(PrintLog.ms(t0))")
                     var host = "localhost"
                     var port: UInt16 = 631
                     if case let .hostPort(h, p)? = conn.currentPath?.remoteEndpoint {
@@ -220,6 +247,7 @@ enum DirectIPP {
                     head += "Content-Length: \(body.count)\r\n"
                     head += "Connection: close\r\n\r\n"
                     conn.send(content: Data(head.utf8) + body, completion: .contentProcessed { err in
+                        log(err == nil ? "alles verstuurd na \(PrintLog.ms(t0))" : "versturen MISLUKT na \(PrintLog.ms(t0))")
                         if let err {
                             finish(.failure(Failure(message: err.localizedDescription)))
                         } else if !waitForReply {
@@ -228,8 +256,10 @@ enum DirectIPP {
                     })
                     receive()
                 case .failed(let err):
+                    log("verbinding mislukt na \(PrintLog.ms(t0)): \(err.localizedDescription)")
                     finish(.failure(Failure(message: err.localizedDescription)))
                 case .waiting(let err):
+                    log("verbinding wacht/mislukt na \(PrintLog.ms(t0)): \(err.localizedDescription)")
                     finish(.failure(Failure(message: "Printserver niet bereikbaar: \(err.localizedDescription)")))
                 default:
                     break
