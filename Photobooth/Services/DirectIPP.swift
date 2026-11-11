@@ -11,6 +11,9 @@ enum DirectIPP {
         let resource: String          // bijv. "ipp/print" of "printers/DS620"
         let formats: [String]         // ondersteunde bestandsformaten ("pdl"), leeg = onbekend
         let label: String
+        /// Naam/adres voor de Host-header en printer-uri (nil = het IP-adres waarmee verbonden is).
+        /// Sommige printservers (CUPS) weigeren met HTTP 400 als dit niet klopt.
+        var hostHeader: String? = nil
 
         var acceptsJPEG: Bool { formats.isEmpty || formats.contains { $0.lowercased() == "image/jpeg" } }
     }
@@ -38,7 +41,8 @@ enum DirectIPP {
         guard !host.isEmpty else { return nil }
         let tls = url.scheme?.lowercased() == "ipps"
         let port = NWEndpoint.Port(rawValue: UInt16(url.port ?? 631)) ?? 631
-        var path = url.path
+        // Pad zoals het in de URL staat (met %20 e.d.); een spatie in het verzoek geeft HTTP 400
+        var path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath ?? url.path
         if path.hasPrefix("/") { path.removeFirst() }
         return Target(endpoint: .hostPort(host: NWEndpoint.Host(host), port: port), tls: tls,
                       resource: path.isEmpty ? "ipp/print" : path, formats: [], label: host)
@@ -117,7 +121,7 @@ enum DirectIPP {
     /// Zet een Bonjour-adres om naar een vast IP-adres + poort. Bonjour (mDNS) is op veel wifi-netwerken
     /// traag, en iOS vergeet het antwoord na een tijdje weer: dat gaf de 15 seconden vertraging.
     static func pin(_ t: Target, timeout: Double = 10) async -> Target? {
-        if case .hostPort = t.endpoint { return t }
+        if case let .hostPort(h, _) = t.endpoint, case .ipv4 = h { return t }
         let t0 = PrintLog.now()
         defer { PrintLog.shared.add("adres", "Bonjour-naam \(t.label) omzetten naar IP duurde \(PrintLog.ms(t0))") }
         let conn = NWConnection(to: t.endpoint, using: parameters(tls: false))
@@ -142,20 +146,45 @@ enum DirectIPP {
             DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { done(nil) }
         }
         guard let ep else { return nil }
-        return Target(endpoint: ep, tls: t.tls, resource: t.resource, formats: t.formats, label: t.label)
+        return Target(endpoint: ep, tls: t.tls, resource: t.resource, formats: t.formats, label: t.label, hostHeader: t.hostHeader)
+    }
+
+    /// Zoekt uit welke combinatie (Host-header, met/zonder versleuteling) de printserver accepteert,
+    /// door een paar korte pings te doen. Geeft de werkende variant terug, of nil.
+    static func calibrate(_ t: Target, originalHost: String?) async -> Target? {
+        let port: UInt16 = { if case let .hostPort(_, p) = t.endpoint { return p.rawValue }; return 631 }()
+        var hosts: [String?] = [nil]
+        if let h = originalHost?.trimmingCharacters(in: CharacterSet(charactersIn: ".")), !h.isEmpty {
+            hosts.append("\(h):\(port)")
+            hosts.append(h)
+        }
+        hosts.append("localhost:\(port)")
+        hosts.append("localhost")
+        for tls in [t.tls, !t.tls] {
+            for h in hosts {
+                let v = Target(endpoint: t.endpoint, tls: tls, resource: t.resource, formats: t.formats, label: t.label, hostHeader: h)
+                if await ping(v, timeout: 4) {
+                    PrintLog.shared.add("kalibratie", "werkt: \(tls ? "ipps" : "ipp"), Host \(h ?? "IP-adres"), /\(t.resource)")
+                    return v
+                }
+            }
+        }
+        PrintLog.shared.add("kalibratie", "geen enkele variant geaccepteerd voor /\(t.resource)")
+        return nil
     }
 
     /// Opslaan/teruglezen van een vastgepind adres ("1.2.3.4|631|0|ipp/print|image/jpeg,image/urf|naam")
     static func encode(_ t: Target) -> String? {
         guard case let .hostPort(h, p) = t.endpoint, case let .ipv4(a) = h else { return nil }
-        return ["\(a)", "\(p.rawValue)", t.tls ? "1" : "0", t.resource, t.formats.joined(separator: ","), t.label].joined(separator: "|")
+        return ["\(a)", "\(p.rawValue)", t.tls ? "1" : "0", t.resource, t.formats.joined(separator: ","), t.label, t.hostHeader ?? ""].joined(separator: "|")
     }
 
     static func decode(_ s: String) -> Target? {
         let f = s.components(separatedBy: "|")
         guard f.count >= 6, let port = UInt16(f[1]).flatMap(NWEndpoint.Port.init(rawValue:)) else { return nil }
         return Target(endpoint: .hostPort(host: NWEndpoint.Host(f[0]), port: port), tls: f[2] == "1", resource: f[3],
-                      formats: f[4].isEmpty ? [] : f[4].components(separatedBy: ","), label: f[5])
+                      formats: f[4].isEmpty ? [] : f[4].components(separatedBy: ","), label: f[5],
+                      hostHeader: f.count > 6 && !f[6].isEmpty ? f[6] : nil)
     }
 
     private static func parameters(tls useTLS: Bool) -> NWParameters {
@@ -227,7 +256,7 @@ enum DirectIPP {
             conn.stateUpdateHandler = { state in
                 switch state {
                 case .ready:
-                    log("verbonden na \(PrintLog.ms(t0))")
+                    log("verbonden na \(PrintLog.ms(t0)) met \(conn.currentPath?.remoteEndpoint.map { "\($0)" } ?? "?")")
                     var host = "localhost"
                     var port: UInt16 = 631
                     if case let .hostPort(h, p)? = conn.currentPath?.remoteEndpoint {
@@ -239,10 +268,13 @@ enum DirectIPP {
                         }
                         port = p.rawValue
                     }
-                    let uri = "\(t.tls ? "ipps" : "ipp")://\(host):\(port)/\(t.resource)"
+                    var hostField = "\(host):\(port)"
+                    if let hh = t.hostHeader { hostField = hh }
+                    let uriHost = t.hostHeader.map { $0.contains(":") ? $0 : "\($0):\(port)" } ?? "\(host):\(port)"
+                    let uri = "\(t.tls ? "ipps" : "ipp")://\(uriHost)/\(t.resource)"
                     let body = request(op: op, printerURI: uri, jobName: jobName, withDocument: document != nil) + (document ?? Data())
                     var head = "POST /\(t.resource) HTTP/1.1\r\n"
-                    head += "Host: \(host):\(port)\r\n"
+                    head += "Host: \(hostField)\r\n"
                     head += "Content-Type: application/ipp\r\n"
                     head += "Content-Length: \(body.count)\r\n"
                     head += "Connection: close\r\n\r\n"
@@ -315,7 +347,12 @@ enum DirectIPP {
             return parse(Data(data[sep.upperBound...]))
         }
         guard http == 200 else {
-            return .failure(Failure(message: http == 401 ? "Printserver vraagt om een wachtwoord" : "Printserver gaf HTTP \(http)", rejected: true))
+            // Even de uitleg van de printserver meenemen (voor de printlog)
+            let raw = String(decoding: data[sep.upperBound...].prefix(400), as: UTF8.self)
+            let text = raw.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
+                .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            let why = text.isEmpty ? "" : " – \(text.prefix(140))"
+            return .failure(Failure(message: http == 401 ? "Printserver vraagt om een wachtwoord" : "Printserver gaf HTTP \(http)\(why)", rejected: true))
         }
         var body = Data(data[sep.upperBound...])
         if head.lowercased().contains("transfer-encoding: chunked") {

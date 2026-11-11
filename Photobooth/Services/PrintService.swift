@@ -8,6 +8,7 @@ final class PrintService: NSObject, ObservableObject {
     @Published var lastError: String?
     @Published var lastMethod: String?
     private var targets: [String: DirectIPP.Target] = [:]
+    private var lastCalibrationFail: Date?
 
     /// Direct naar de printserver printen (snel). Uit = altijd via de printservice van iOS.
     var directEnabled: Bool {
@@ -28,7 +29,13 @@ final class PrintService: NSObject, ObservableObject {
             }
         }
         guard let found = await DirectIPP.target(for: p.url) else { return nil }
-        let t = await DirectIPP.pin(found) ?? found
+        let pinned = await DirectIPP.pin(found) ?? found
+        // Uitzoeken welke variant de printserver accepteert (Host-header, ipp/ipps)
+        let origHost = (URLComponents(url: p.url, resolvingAgainstBaseURL: false)?.percentEncodedHost ?? p.url.host)?.removingPercentEncoding
+        guard let t = await DirectIPP.calibrate(pinned, originalHost: origHost) else {
+            lastCalibrationFail = Date()
+            return pinned        // werkt (nog) niet direct; print() valt dan terug op iOS
+        }
         targets[key] = t
         if let enc = DirectIPP.encode(t) { UserDefaults.standard.set(enc, forKey: storeKey) }
         return t
@@ -41,7 +48,8 @@ final class PrintService: NSObject, ObservableObject {
             guard let p = printer(profile), let t = await directTarget(p) else { continue }
             if await DirectIPP.ping(t) {
                 lastContact[p.url.absoluteString] = Date()
-            } else if let fresh = await directTarget(p, refresh: true), await DirectIPP.ping(fresh) {
+            } else if lastCalibrationFail.map({ Date().timeIntervalSince($0) > 300 }) ?? true,
+                      let fresh = await directTarget(p, refresh: true), await DirectIPP.ping(fresh) {
                 lastContact[p.url.absoluteString] = Date()     // printserver had een ander IP-adres gekregen
             }
         }
@@ -170,6 +178,8 @@ final class PrintService: NSObject, ObservableObject {
         if directEnabled, let jpeg = jpegData {
             var lastFail: String?
             for attempt in 0..<2 {
+                // Tweede poging (opnieuw opzoeken + uitproberen) niet als dat net al mislukte: dan meteen via iOS
+                if attempt > 0, let f = lastCalibrationFail, Date().timeIntervalSince(f) < 300 { break }
                 let ta = PrintLog.now()
                 let target = await directTarget(printer, refresh: attempt > 0)
                 log.add("print", "poging \(attempt + 1): adres \(target.map { "\($0.endpoint)" } ?? "niet gevonden") (\(attempt > 0 ? "opnieuw opgezocht" : "bewaard/onthouden"), \(PrintLog.ms(ta)))")

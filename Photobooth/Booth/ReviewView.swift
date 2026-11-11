@@ -12,23 +12,34 @@ struct ReviewView: View {
     var body: some View {
         GeometryReader { geo in
             let landscape = geo.size.width > geo.size.height
-            let layout = landscape ? AnyLayout(HStackLayout(spacing: 40)) : AnyLayout(VStackLayout(spacing: 24))
-            layout {
-                if let r = booth.result {
-                    resultMedia(r)
-                        .aspectRatio(r.design.size.width / max(1, r.design.size.height), contentMode: .fit)
-                        .clipShape(RoundedRectangle(cornerRadius: r.kind == .photo ? 0 : 18))
-                        .shadow(color: .black.opacity(0.5), radius: 24, y: 10)
-                        // Zo groot mogelijk, zodat gasten hun foto goed kunnen bekijken
-                        .frame(maxWidth: landscape ? geo.size.width * 0.58 : .infinity,
-                               maxHeight: landscape ? .infinity : geo.size.height * (booth.showQR ? 0.5 : 0.66))
+            if landscape {
+                // Liggend: foto links (groot), knoppen + QR rechts
+                HStack(spacing: 36) {
+                    photo
+                        .frame(maxWidth: geo.size.width * 0.62, maxHeight: .infinity)
+                    side(qrInside: true)
+                        .frame(maxWidth: geo.size.width * 0.32)
                 }
-                side
-                    .frame(maxWidth: landscape ? geo.size.width * 0.36 : .infinity)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 20)
+                .frame(width: geo.size.width, height: geo.size.height)
+            } else {
+                // Staand: foto bovenaan zo groot mogelijk; de QR-code verschijnt ernaast
+                VStack(spacing: 18) {
+                    HStack(spacing: 24) {
+                        photo
+                        if booth.showQR, let r = booth.result, r.qr != nil {
+                            qrCard(r, size: min(260, geo.size.width * 0.3))
+                                .transition(.move(edge: .trailing).combined(with: .opacity))
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: geo.size.height * 0.74)
+                    side(qrInside: false)
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 18)
+                .frame(width: geo.size.width, height: geo.size.height)
             }
-            .padding(.horizontal, 28)
-            .padding(.vertical, 24)
-            .frame(width: geo.size.width, height: geo.size.height)
         }
         .background(Color.black.ignoresSafeArea())
         .foregroundStyle(.white)
@@ -59,27 +70,45 @@ struct ReviewView: View {
         }
     }
 
+    /// De foto/GIF/video zelf, zo groot als past
+    @ViewBuilder
+    private var photo: some View {
+        if let r = booth.result {
+            resultMedia(r)
+                .aspectRatio(r.design.size.width / max(1, r.design.size.height), contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: r.kind == .photo ? 0 : 18))
+                .shadow(color: .black.opacity(0.5), radius: 24, y: 10)
+        }
+    }
+
+    private func qrCard(_ r: BoothModel.SessionResult, size: CGFloat) -> some View {
+        VStack(spacing: 12) {
+            if let qr = r.qr {
+                Image(uiImage: qr)
+                    .interpolation(.none)
+                    .resizable()
+                    .frame(width: size, height: size)
+                    .padding(14)
+                    .background(RoundedRectangle(cornerRadius: 18).fill(.white))
+            }
+            Text("Scan met je telefoon\nvoor je foto")
+                .font(.system(size: 22, weight: .bold, design: .rounded))
+                .multilineTextAlignment(.center)
+        }
+    }
+
     // MARK: Knoppen
 
     @ViewBuilder
-    private var side: some View {
+    private func side(qrInside: Bool) -> some View {
         if let r = booth.result {
-            VStack(spacing: 26) {
+            VStack(spacing: qrInside ? 24 : 16) {
                 Text(r.kind == .photo ? "Wat een plaatje!" : (r.kind == .video ? "Top video!" : "Wat leuk!"))
-                    .font(.system(size: 54, weight: .heavy, design: .rounded))
+                    .font(.system(size: qrInside ? 50 : 40, weight: .heavy, design: .rounded))
 
-                if booth.showQR, let qr = r.qr {
-                    VStack(spacing: 12) {
-                        Image(uiImage: qr)
-                            .interpolation(.none)
-                            .resizable()
-                            .frame(width: 280, height: 280)
-                            .padding(16)
-                            .background(RoundedRectangle(cornerRadius: 18).fill(.white))
-                        Text("Scan met je telefoon voor je foto")
-                            .font(.system(size: 24, weight: .bold, design: .rounded))
-                    }
-                    .transition(.scale.combined(with: .opacity))
+                if qrInside, booth.showQR, r.qr != nil {
+                    qrCard(r, size: 260)
+                        .transition(.scale.combined(with: .opacity))
                 }
 
                 if r.printAllowed && event.settings.print.guestChooseCopies && booth.printsLeft > 1 && booth.printState != .printing {
