@@ -11,33 +11,36 @@ struct ReviewView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let landscape = geo.size.width > geo.size.height
-            if landscape {
-                // Liggend: foto links (groot), knoppen + QR rechts
-                HStack(spacing: 36) {
+            let pad: CGFloat = 16
+            let W = geo.size.width - 2 * pad, H = geo.size.height - 2 * pad
+            let aspect = booth.result.map { $0.design.size.width / max(1, $0.design.size.height) } ?? 0.67
+            // Breedte van de foto als hij de volle hoogte krijgt; past er dan nog een kolom naast?
+            let photoW = min(W * 0.72, H * aspect)
+            let sideW = W - photoW - 24
+            if sideW >= 300 {
+                // Foto over de volle hoogte, knoppen (en QR) ernaast
+                HStack(spacing: 24) {
                     photo
-                        .frame(maxWidth: geo.size.width * 0.62, maxHeight: .infinity)
-                    side(qrInside: true)
-                        .frame(maxWidth: geo.size.width * 0.32)
+                        .frame(width: photoW, height: min(H, photoW / max(aspect, 0.01)))
+                    side(qrInside: true, compact: sideW < 420)
+                        .frame(width: sideW)
                 }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 20)
+                .padding(pad)
                 .frame(width: geo.size.width, height: geo.size.height)
             } else {
-                // Staand: foto bovenaan zo groot mogelijk; de QR-code verschijnt ernaast
-                VStack(spacing: 18) {
-                    HStack(spacing: 24) {
+                // Brede foto (bijv. 4x6 op een staande iPad): foto zo groot mogelijk, knoppen eronder
+                VStack(spacing: 14) {
+                    HStack(spacing: 20) {
                         photo
                         if booth.showQR, let r = booth.result, r.qr != nil {
-                            qrCard(r, size: min(260, geo.size.width * 0.3))
+                            qrCard(r, size: min(240, W * 0.28))
                                 .transition(.move(edge: .trailing).combined(with: .opacity))
                         }
                     }
-                    .frame(maxWidth: .infinity, maxHeight: geo.size.height * 0.74)
-                    side(qrInside: false)
+                    .frame(maxWidth: .infinity, maxHeight: H * 0.8)
+                    side(qrInside: false, compact: true)
                 }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 18)
+                .padding(pad)
                 .frame(width: geo.size.width, height: geo.size.height)
             }
         }
@@ -100,14 +103,16 @@ struct ReviewView: View {
     // MARK: Knoppen
 
     @ViewBuilder
-    private func side(qrInside: Bool) -> some View {
+    private func side(qrInside: Bool, compact: Bool) -> some View {
         if let r = booth.result {
-            VStack(spacing: qrInside ? 24 : 16) {
+            VStack(spacing: compact ? 16 : 24) {
                 Text(r.kind == .photo ? "Wat een plaatje!" : (r.kind == .video ? "Top video!" : "Wat leuk!"))
-                    .font(.system(size: qrInside ? 50 : 40, weight: .heavy, design: .rounded))
+                    .font(.system(size: compact ? 38 : 50, weight: .heavy, design: .rounded))
+                    .multilineTextAlignment(.center)
+                    .minimumScaleFactor(0.6)
 
                 if qrInside, booth.showQR, r.qr != nil {
-                    qrCard(r, size: 260)
+                    qrCard(r, size: compact ? 200 : 250)
                         .transition(.scale.combined(with: .opacity))
                 }
 
@@ -125,7 +130,8 @@ struct ReviewView: View {
                     }
                 }
 
-                HStack(spacing: 20) {
+                // In de zijkolom onder elkaar, onder de foto naast elkaar
+                (qrInside ? AnyLayout(VStackLayout(spacing: 16)) : AnyLayout(HStackLayout(spacing: 20))) {
                     if r.printAllowed {
                         bigButton(title: printTitle, icon: "printer.fill", filled: true,
                                   disabled: booth.printState == .printing || booth.printsLeft == 0) {
