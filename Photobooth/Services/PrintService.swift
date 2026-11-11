@@ -15,12 +15,36 @@ final class PrintService: NSObject, ObservableObject {
         set { UserDefaults.standard.set(newValue, forKey: "directPrint"); objectWillChange.send() }
     }
 
+    /// Printserver-adres als vast IP (zonder Bonjour-opzoeken bij elke print). Wordt bewaard,
+    /// zodat ook na herstarten meteen geprint kan worden. refresh = opnieuw opzoeken via Bonjour.
     private func directTarget(_ p: UIPrinter, refresh: Bool = false) async -> DirectIPP.Target? {
         let key = p.url.absoluteString
-        if !refresh, let t = targets[key] { return t }
-        guard let t = await DirectIPP.target(for: p.url) else { return nil }
+        let storeKey = "ippPinned_" + key
+        if !refresh {
+            if let t = targets[key] { return t }
+            if let saved = UserDefaults.standard.string(forKey: storeKey), let t = DirectIPP.decode(saved) {
+                targets[key] = t
+                return t
+            }
+        }
+        guard let found = await DirectIPP.target(for: p.url) else { return nil }
+        let t = await DirectIPP.pin(found) ?? found
         targets[key] = t
+        if let enc = DirectIPP.encode(t) { UserDefaults.standard.set(enc, forKey: storeKey) }
         return t
+    }
+
+    /// Houdt de verbinding met de printserver warm: elke 20 s een klein berichtje. Daardoor slaapt
+    /// de wifi/printserver niet in en is de eerste print net zo snel als de volgende.
+    private func keepWarm() async {
+        for profile in PrinterProfile.allCases {
+            guard let p = printer(profile), let t = await directTarget(p) else { continue }
+            if await DirectIPP.ping(t) {
+                lastContact[p.url.absoluteString] = Date()
+            } else if let fresh = await directTarget(p, refresh: true), await DirectIPP.ping(fresh) {
+                lastContact[p.url.absoluteString] = Date()     // printserver had een ander IP-adres gekregen
+            }
+        }
     }
     private let settings: AppSettings
 
@@ -51,9 +75,17 @@ final class PrintService: NSObject, ObservableObject {
     func startWarmUp() {
         guard warmTask == nil else { return }
         warmTask = Task { @MainActor [weak self] in
+            var tick = 0
             while !Task.isCancelled {
-                await self?.warmUp()
-                try? await Task.sleep(nanoseconds: 45_000_000_000)
+                guard let self else { return }
+                if self.directEnabled {
+                    await self.keepWarm()
+                    if tick % 6 == 0 { await self.warmUp() }   // af en toe ook de iOS-route warm houden
+                } else {
+                    await self.warmUp()
+                }
+                tick += 1
+                try? await Task.sleep(nanoseconds: (self.directEnabled ? 20 : 45) * 1_000_000_000)
             }
         }
     }
@@ -76,7 +108,12 @@ final class PrintService: NSObject, ObservableObject {
     func prepare() {
         Task { @MainActor in
             for profile in PrinterProfile.allCases {
-                guard let p = printer(profile), !isFresh(p) else { continue }
+                guard let p = printer(profile) else { continue }
+                if directEnabled, let t = await directTarget(p) {
+                    _ = await DirectIPP.ping(t)        // printserver wakker maken terwijl de foto's gemaakt worden
+                    continue
+                }
+                guard !isFresh(p) else { continue }
                 if await contact(p, timeout: 15) { lastContact[p.url.absoluteString] = Date() }
             }
         }
@@ -100,6 +137,8 @@ final class PrintService: NSObject, ObservableObject {
             self.settings.printerURLs[profile.rawValue] = p.url.absoluteString
             self.settings.printerNames[profile.rawValue] = p.displayName
             self.cache[p.url.absoluteString] = p      // het gekozen (al gevonden) object hergebruiken
+            self.targets[p.url.absoluteString] = nil
+            UserDefaults.standard.removeObject(forKey: "ippPinned_" + p.url.absoluteString)
             Task { await self.warmUp() }
         }
     }
@@ -128,10 +167,20 @@ final class PrintService: NSObject, ObservableObject {
                 }
                 do {
                     while copies > 0 {
-                        try await DirectIPP.send(jpeg, to: t, jobName: jobName)
+                        // Niet wachten op het antwoord van de printserver: zodra de foto verstuurd is, zijn we klaar.
+                        // Weigert de printserver hem achteraf toch, dan printen we die ene alsnog via iOS.
+                        try await DirectIPP.send(jpeg, to: t, jobName: jobName, timeout: attempt == 0 ? 5 : 10,
+                                                 waitForReply: false) { [weak self] result in
+                            guard case let .failure(f) = result, f.rejected else { return }
+                            Task { @MainActor in
+                                guard let self else { return }
+                                self.lastError = "Directe print geweigerd (\(f.message)); opnieuw via iOS geprint."
+                                _ = await self.printViaIOS(sheet: sheet, copies: 1, printer: printer, jobName: jobName)
+                            }
+                        }
                         copies -= 1
                     }
-                    lastMethod = "Direct naar \(t.label) (\(t.tls ? "ipps" : "ipp"), /\(t.resource))"
+                    lastMethod = "Direct naar \(t.label) op \(t.endpoint) (\(t.tls ? "ipps" : "ipp"), /\(t.resource), zonder wachten)"
                     lastContact[printer.url.absoluteString] = Date()
                     return true
                 } catch {
@@ -143,6 +192,11 @@ final class PrintService: NSObject, ObservableObject {
             lastMethod = "Via iOS"
         }
 
+        return await printViaIOS(sheet: sheet, copies: copies, printer: printer, jobName: jobName)
+    }
+
+    /// De gewone (tragere) route via de printservice van iOS
+    private func printViaIOS(sheet: UIImage, copies: Int, printer: UIPrinter, jobName: String) async -> Bool {
         // Eerst zeker weten dat iOS de printer gevonden heeft; anders blijft de opdracht in de wachtrij hangen.
         let reachable = await ensureContact(printer)
 
@@ -217,7 +271,7 @@ final class PrintService: NSObject, ObservableObject {
             lines.append("Verbinding: geen antwoord. " + Self.hint)
         }
         if let t = await directTarget(p, refresh: true) {
-            lines.append("Snel printen: \(t.tls ? "ipps" : "ipp") /\(t.resource)" + (t.acceptsJPEG ? " (JPEG ok)" : " (geen JPEG: valt terug op iOS)"))
+            lines.append("Snel printen: \(t.endpoint) \(t.tls ? "ipps" : "ipp") /\(t.resource)" + (t.acceptsJPEG ? " (JPEG ok)" : " (geen JPEG: valt terug op iOS)"))
             if !t.formats.isEmpty { lines.append("Formaten: \(t.formats.joined(separator: ", "))") }
         } else {
             lines.append("Snel printen: printserver niet gevonden via Bonjour")

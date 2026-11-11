@@ -17,6 +17,8 @@ enum DirectIPP {
 
     struct Failure: LocalizedError {
         let message: String
+        /// true = de printserver heeft de opdracht echt geweigerd (dus zeker niet geprint)
+        var rejected = false
         var errorDescription: String? { message }
     }
 
@@ -82,28 +84,102 @@ enum DirectIPP {
 
     // MARK: Versturen
 
-    /// Stuur één JPEG als printopdracht. Gooit een fout als de server de opdracht niet aanneemt.
-    static func send(_ jpeg: Data, to t: Target, jobName: String, timeout: Double = 15) async throws {
+    /// Stuur één JPEG als printopdracht.
+    /// - waitForReply: false = klaar zodra alle data verstuurd is (niet wachten tot de printserver
+    ///   antwoordt); het antwoord komt later via `onReply`, zodat we bij een weigering alsnog anders kunnen printen.
+    static func send(_ jpeg: Data, to t: Target, jobName: String, timeout: Double = 8,
+                     waitForReply: Bool = true, onReply: (@Sendable (Result<Void, Failure>) -> Void)? = nil) async throws {
+        try await exchange(t, op: 0x0002, jobName: jobName, document: jpeg, timeout: timeout,
+                           waitForReply: waitForReply, onReply: onReply)
+    }
+
+    /// Kort "ben je er nog?" (Get-Printer-Attributes). Houdt wifi, verbinding en printserver wakker.
+    static func ping(_ t: Target, timeout: Double = 5) async -> Bool {
+        (try? await exchange(t, op: 0x000B, jobName: "", document: nil, timeout: timeout, waitForReply: true, onReply: nil)) != nil
+    }
+
+    /// Zet een Bonjour-adres om naar een vast IP-adres + poort. Bonjour (mDNS) is op veel wifi-netwerken
+    /// traag, en iOS vergeet het antwoord na een tijdje weer: dat gaf de 15 seconden vertraging.
+    static func pin(_ t: Target, timeout: Double = 10) async -> Target? {
+        if case .hostPort = t.endpoint { return t }
+        let conn = NWConnection(to: t.endpoint, using: parameters(tls: false))
+        let ep: NWEndpoint? = await withCheckedContinuation { cont in
+            let once = PrintCallbacks.Once()
+            func done(_ e: NWEndpoint?) {
+                guard once.fire() else { return }
+                conn.cancel()
+                cont.resume(returning: e)
+            }
+            conn.stateUpdateHandler = { state in
+                switch state {
+                case .ready:
+                    if case let .hostPort(h, p)? = conn.currentPath?.remoteEndpoint {
+                        if case .ipv4 = h { done(.hostPort(host: h, port: p)) } else { done(conn.currentPath?.remoteEndpoint) }
+                    } else { done(nil) }
+                case .failed, .waiting, .cancelled: done(nil)
+                default: break
+                }
+            }
+            conn.start(queue: .global(qos: .userInitiated))
+            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { done(nil) }
+        }
+        guard let ep else { return nil }
+        return Target(endpoint: ep, tls: t.tls, resource: t.resource, formats: t.formats, label: t.label)
+    }
+
+    /// Opslaan/teruglezen van een vastgepind adres ("1.2.3.4|631|0|ipp/print|image/jpeg,image/urf|naam")
+    static func encode(_ t: Target) -> String? {
+        guard case let .hostPort(h, p) = t.endpoint, case let .ipv4(a) = h else { return nil }
+        return ["\(a)", "\(p.rawValue)", t.tls ? "1" : "0", t.resource, t.formats.joined(separator: ","), t.label].joined(separator: "|")
+    }
+
+    static func decode(_ s: String) -> Target? {
+        let f = s.components(separatedBy: "|")
+        guard f.count >= 6, let port = UInt16(f[1]).flatMap(NWEndpoint.Port.init(rawValue:)) else { return nil }
+        return Target(endpoint: .hostPort(host: NWEndpoint.Host(f[0]), port: port), tls: f[2] == "1", resource: f[3],
+                      formats: f[4].isEmpty ? [] : f[4].components(separatedBy: ","), label: f[5])
+    }
+
+    private static func parameters(tls useTLS: Bool) -> NWParameters {
         let params: NWParameters
-        if t.tls {
+        if useTLS {
             let tls = NWProtocolTLS.Options()
             // Lokale printserver met eigen certificaat: niet controleren (zoals iOS zelf ook doet bij AirPrint)
             sec_protocol_options_set_verify_block(tls.securityProtocolOptions, { _, _, complete in complete(true) }, .global())
-            params = NWParameters(tls: tls, tcp: NWProtocolTCP.Options())
+            let tcp = NWProtocolTCP.Options()
+            tcp.noDelay = true
+            params = NWParameters(tls: tls, tcp: tcp)
         } else {
-            params = NWParameters.tcp
+            let tcp = NWProtocolTCP.Options()
+            tcp.noDelay = true
+            params = NWParameters(tls: nil, tcp: tcp)
         }
         if let ip = params.defaultProtocolStack.internetProtocol as? NWProtocolIP.Options {
             ip.version = .v4      // IPv4: eenvoudig adres voor de Host-header
         }
+        params.prohibitedInterfaceTypes = [.cellular]
+        return params
+    }
 
-        let conn = NWConnection(to: t.endpoint, using: params)
+    private static func exchange(_ t: Target, op: UInt16, jobName: String, document: Data?, timeout: Double,
+                                 waitForReply: Bool, onReply: (@Sendable (Result<Void, Failure>) -> Void)?) async throws {
+        let conn = NWConnection(to: t.endpoint, using: parameters(tls: t.tls))
         let result: Result<Void, Failure> = await withCheckedContinuation { cont in
-            let once = PrintCallbacks.Once()
-            func done(_ r: Result<Void, Failure>) {
-                guard once.fire() else { return }
-                conn.cancel()
+            let once = PrintCallbacks.Once()        // terugmelden aan de aanroeper
+            let replyOnce = PrintCallbacks.Once()   // antwoord van de printserver (bij niet wachten)
+            @discardableResult
+            func done(_ r: Result<Void, Failure>) -> Bool {
+                guard once.fire() else { return false }
                 cont.resume(returning: r)
+                return true
+            }
+            /// Eindantwoord. Was de aanroeper al (met succes) teruggemeld, dan gaat het antwoord naar onReply.
+            func finish(_ r: Result<Void, Failure>) {
+                let first = done(r)
+                if replyOnce.fire() {
+                    conn.cancel()
+                    if !waitForReply && !first { onReply?(r) }
+                }
             }
             var received = Data()
 
@@ -111,11 +187,11 @@ enum DirectIPP {
                 conn.receive(minimumIncompleteLength: 1, maximumLength: 65536) { data, _, isComplete, error in
                     if let data { received.append(data) }
                     if let status = parse(received) {
-                        done(status)
+                        finish(status)
                         return
                     }
                     if isComplete || error != nil {
-                        done(.failure(Failure(message: error?.localizedDescription ?? "Geen geldig antwoord van de printserver")))
+                        finish(.failure(Failure(message: error?.localizedDescription ?? "Geen geldig antwoord van de printserver")))
                         return
                     }
                     receive()
@@ -137,35 +213,44 @@ enum DirectIPP {
                         port = p.rawValue
                     }
                     let uri = "\(t.tls ? "ipps" : "ipp")://\(host):\(port)/\(t.resource)"
-                    let body = request(printerURI: uri, jobName: jobName) + jpeg
+                    let body = request(op: op, printerURI: uri, jobName: jobName, withDocument: document != nil) + (document ?? Data())
                     var head = "POST /\(t.resource) HTTP/1.1\r\n"
                     head += "Host: \(host):\(port)\r\n"
                     head += "Content-Type: application/ipp\r\n"
                     head += "Content-Length: \(body.count)\r\n"
                     head += "Connection: close\r\n\r\n"
                     conn.send(content: Data(head.utf8) + body, completion: .contentProcessed { err in
-                        if let err { done(.failure(Failure(message: err.localizedDescription))) }
+                        if let err {
+                            finish(.failure(Failure(message: err.localizedDescription)))
+                        } else if !waitForReply {
+                            done(.success(()))     // alles is onderweg: niet op het antwoord wachten
+                        }
                     })
                     receive()
                 case .failed(let err):
-                    done(.failure(Failure(message: err.localizedDescription)))
+                    finish(.failure(Failure(message: err.localizedDescription)))
                 case .waiting(let err):
-                    done(.failure(Failure(message: "Printserver niet bereikbaar: \(err.localizedDescription)")))
+                    finish(.failure(Failure(message: "Printserver niet bereikbaar: \(err.localizedDescription)")))
                 default:
                     break
                 }
             }
             conn.start(queue: .global(qos: .userInitiated))
+            // Tijdslimiet voor verbinden + versturen; het antwoord mag (bij niet wachten) langer duren
             DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
-                done(.failure(Failure(message: "Printserver antwoordt niet")))
+                // Nog niets teruggemeld (niet verbonden/verstuurd of geen antwoord): mislukt, verbinding dicht
+                if done(.failure(Failure(message: "Printserver antwoordt niet"))), replyOnce.fire() { conn.cancel() }
+            }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 60) {
+                finish(.failure(Failure(message: "Geen antwoord van de printserver binnen 60 s")))
             }
         }
         if case let .failure(f) = result { throw f }
     }
 
     /// IPP Print-Job (versie 2.0) met document-format image/jpeg.
-    static func request(printerURI: String, jobName: String) -> Data {
-        var d = Data([0x02, 0x00,  0x00, 0x02,  0x00, 0x00, 0x00, 0x01])   // versie, Print-Job, request-id
+    static func request(op: UInt16 = 0x0002, printerURI: String, jobName: String, withDocument: Bool = true) -> Data {
+        var d = Data([0x02, 0x00, UInt8(op >> 8), UInt8(op & 0xFF), 0x00, 0x00, 0x00, 0x01])   // versie, operatie, request-id
         d.append(0x01)                                                       // operation-attributes
         func attr(_ tag: UInt8, _ name: String, _ value: String) {
             let n = Data(name.utf8), v = Data(value.utf8)
@@ -177,8 +262,12 @@ enum DirectIPP {
         attr(0x48, "attributes-natural-language", "en")
         attr(0x45, "printer-uri", printerURI)
         attr(0x42, "requesting-user-name", "Photobooth")
-        attr(0x42, "job-name", String(jobName.prefix(60)))
-        attr(0x49, "document-format", "image/jpeg")
+        if withDocument {
+            attr(0x42, "job-name", String(jobName.prefix(60)))
+            attr(0x49, "document-format", "image/jpeg")
+        } else {
+            attr(0x44, "requested-attributes", "printer-state")
+        }
         d.append(0x03)                                                       // einde attributen
         return d
     }
@@ -196,7 +285,7 @@ enum DirectIPP {
             return parse(Data(data[sep.upperBound...]))
         }
         guard http == 200 else {
-            return .failure(Failure(message: http == 401 ? "Printserver vraagt om een wachtwoord" : "Printserver gaf HTTP \(http)"))
+            return .failure(Failure(message: http == 401 ? "Printserver vraagt om een wachtwoord" : "Printserver gaf HTTP \(http)", rejected: true))
         }
         var body = Data(data[sep.upperBound...])
         if head.lowercased().contains("transfer-encoding: chunked") {
@@ -207,6 +296,6 @@ enum DirectIPP {
         let b = [UInt8](body.prefix(4))
         let status = Int(b[2]) << 8 | Int(b[3])
         if status < 0x0100 { return .success(()) }
-        return .failure(Failure(message: String(format: "Printserver weigerde de opdracht (IPP-status 0x%04X)", status)))
+        return .failure(Failure(message: String(format: "Printserver weigerde de opdracht (IPP-status 0x%04X)", status), rejected: true))
     }
 }
