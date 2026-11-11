@@ -14,15 +14,17 @@ struct ReviewView: View {
             let pad: CGFloat = 16
             let W = geo.size.width - 2 * pad, H = geo.size.height - 2 * pad
             let aspect = booth.result.map { $0.design.size.width / max(1, $0.design.size.height) } ?? 0.67
-            // Breedte van de foto als hij de volle hoogte krijgt; past er dan nog een kolom naast?
-            let photoW = min(W * 0.72, H * aspect)
-            let sideW = W - photoW - 24
-            if sideW >= 300 {
-                // Foto over de volle hoogte, knoppen (en QR) ernaast
-                HStack(spacing: 24) {
+            // Foto in het midden over de volle hoogte; links en rechts evenveel ruimte,
+            // rechts komen de knoppen (en QR). Is die ruimte te smal, dan de foto iets kleiner.
+            let minSide: CGFloat = 240, gap: CGFloat = 20
+            let photoW = min(H * aspect, W - 2 * (minSide + gap))
+            let sideW = (W - photoW) / 2 - gap
+            if photoW >= W * 0.3 {
+                HStack(spacing: gap) {
+                    Color.clear.frame(width: sideW)
                     photo
                         .frame(width: photoW, height: min(H, photoW / max(aspect, 0.01)))
-                    side(qrInside: true, compact: sideW < 420)
+                    side(qrInside: true, compact: sideW < 360)
                         .frame(width: sideW)
                 }
                 .padding(pad)
@@ -112,7 +114,7 @@ struct ReviewView: View {
                     .minimumScaleFactor(0.6)
 
                 if qrInside, booth.showQR, r.qr != nil {
-                    qrCard(r, size: compact ? 200 : 250)
+                    qrCard(r, size: compact ? 190 : 250)
                         .transition(.scale.combined(with: .opacity))
                 }
 
