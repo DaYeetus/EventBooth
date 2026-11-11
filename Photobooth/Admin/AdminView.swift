@@ -24,6 +24,10 @@ struct AdminView: View {
                                 Text("Laatst gesynchroniseerd: \(last.formatted(date: .omitted, time: .shortened))")
                                     .font(.caption).foregroundStyle(.secondary)
                             }
+                            if let auto = store.autoSyncText {
+                                Label("Automatisch bijwerken: \(auto)", systemImage: store.autoSyncOK ? "arrow.triangle.2.circlepath" : "exclamationmark.triangle")
+                                    .font(.caption).foregroundStyle(store.autoSyncOK ? Color.green : .orange)
+                            }
                         }
                         Button {
                             Task { await store.sync(id: ev.id, settings: settings) }

@@ -11,6 +11,9 @@ final class EventStore: ObservableObject {
     @Published private(set) var syncing = false
     @Published var lastError: String?
     @Published private(set) var lastSync: Date?
+    /// Status van het automatisch bijwerken, voor het beheermenu
+    @Published private(set) var autoSyncText: String?
+    @Published private(set) var autoSyncOK = false
 
     /// Zolang dit true geeft (sessie bezig) worden online wijzigingen nog niet doorgevoerd
     var isBusy: () -> Bool = { false }
@@ -99,9 +102,23 @@ final class EventStore: ObservableObject {
         guard !checking, !syncing, !isBusy(), let cfg = current, let api = APIClient(settings: settings) else { return }
         checking = true
         defer { checking = false }
-        guard let remote = try? await api.eventVersion(id: cfg.id), remote != cfg.version else { return }
+        let remote: String
+        do {
+            remote = try await api.eventVersion(id: cfg.id)
+        } catch {
+            autoSyncOK = false
+            let msg = error.localizedDescription
+            autoSyncText = msg.contains("404") ? "Uit: werk eerst de website bij" : "Geen verbinding (\(msg))"
+            return
+        }
+        autoSyncOK = true
+        guard remote != cfg.version else {
+            autoSyncText = "Aan · alles up-to-date (\(Date().formatted(date: .omitted, time: .standard)))"
+            return
+        }
         guard !isBusy(), current?.id == cfg.id else { return }
         await sync(id: cfg.id, settings: settings)
+        autoSyncText = "Aan · bijgewerkt om \(Date().formatted(date: .omitted, time: .shortened))"
     }
 
     /// LED-instellingen aanpassen vanaf de iPad: meteen lokaal toepassen én online opslaan.
