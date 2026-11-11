@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 // Deze modellen spiegelen exact de JSON van de website (zie photobooth-private/src/defaults.php).
@@ -20,6 +21,10 @@ struct EventsResponse: Codable {
 }
 
 struct EventConfig: Codable, Equatable {
+    /// Logo voor in de QR-code (nieuw: in de layout; oud: in de branding)
+    var qrLogoAsset: Int? { layout.qrLogoAsset ?? branding.qrLogoAsset }
+    var qrLogoFraction: CGFloat { CGFloat(min(30, max(14, layout.qrLogoSize ?? 22))) / 100 }
+
     let id: Int
     let name: String
     let clientName: String?
@@ -190,6 +195,8 @@ struct PrintLayout: Codable, Equatable {
     var overlayAsset: Int?
     var photos: [PhotoSlot]
     var texts: [TextItem]
+    var qrLogoAsset: Int? = nil     // logo in de QR-code (hoort bij de layout/het sjabloon)
+    var qrLogoSize: Int? = nil      // % van de breedte van de QR-code (14–30)
 
     /// Profiel voor de printerkeuze: strips gaan naar de printer(wachtrij) die snijdt.
     var printerProfile: PrinterProfile {

@@ -5,7 +5,7 @@ enum QRCode {
     /// Scherpe QR-code als afbeelding (zonder vervaging bij het opschalen).
     /// Met `logo` komt er een klein logo in het midden; de QR-code krijgt dan de hoogste
     /// foutcorrectie (H, 30%), zodat hij met het logo erover gewoon blijft scannen.
-    static func image(for string: String, size: CGFloat = 600, logo: UIImage? = nil) -> UIImage? {
+    static func image(for string: String, size: CGFloat = 600, logo: UIImage? = nil, logoFraction: CGFloat = 0.22) -> UIImage? {
         let filter = CIFilter.qrCodeGenerator()
         filter.message = Data(string.utf8)
         filter.correctionLevel = logo == nil ? "M" : "H"
@@ -29,8 +29,8 @@ enum QRCode {
             qr.draw(in: CGRect(origin: .zero, size: qr.size))
             ctx.cgContext.interpolationQuality = .high
 
-            // Wit vlak (afgerond) in het midden: ±22% van de breedte, max ~5% van de code bedekt
-            let box = (side * 0.22).rounded()
+            // Wit vlak (afgerond) in het midden: standaard 22% van de breedte (instelbaar 14–30%)
+            let box = (side * min(0.30, max(0.14, logoFraction))).rounded()
             let boxRect = CGRect(x: (side - box) / 2, y: (side - box) / 2, width: box, height: box)
             UIColor.white.setFill()
             UIBezierPath(roundedRect: boxRect, cornerRadius: box * 0.18).fill()

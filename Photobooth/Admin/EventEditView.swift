@@ -122,21 +122,27 @@ struct EventEditView: View {
             Section {
                 HStack {
                     Spacer()
-                    if let qr = QRCode.image(for: "https://www.eventvrienden.nl/Photobooth/s/voorbeeld", size: 400,
-                                             logo: store.image(asset: ev.branding.qrLogoAsset)) {
+                    if let qr = QRCode.image(for: "https://www.eventvrienden.nl/Photobooth/s/voorbeeld-qr-code-0000000000", size: 400,
+                                             logo: store.image(asset: ev.qrLogoAsset), logoFraction: ev.qrLogoFraction) {
                         Image(uiImage: qr).interpolation(.none).resizable().frame(width: 180, height: 180)
                             .padding(10).background(RoundedRectangle(cornerRadius: 12).fill(.white))
                     }
                     Spacer()
                 }
                 pickButtons(.qrlogo)
-                if ev.branding.qrLogoAsset != nil {
+                if ev.qrLogoAsset != nil {
+                    Stepper("Grootte logo: \(Int((ev.qrLogoFraction * 100).rounded()))%",
+                            value: Binding(get: { Int((ev.qrLogoFraction * 100).rounded()) },
+                                           set: { v in Task { await save(["qr_logo_size": v]) } }),
+                            in: 14...30, step: 2)
+                }
+                if ev.qrLogoAsset != nil {
                     Button("Logo uit de QR-code halen", role: .destructive) {
                         Task { await save(["qr_logo_asset": NSNull()], done: "QR-code is weer zonder logo.") }
                     }
                 }
             } header: { Text("Logo in de QR-code") } footer: {
-                Text("Een klein logo in het midden van de QR-code op het resultaatscherm. Het best: een vierkant logo als PNG. De code krijgt automatisch extra foutcorrectie, zodat hij gewoon blijft scannen. Test hem even met je telefoon.")
+                Text("Een logo in het midden van de QR-code op het resultaatscherm (gaat mee met het layout-sjabloon). Uitsnijden van een stuk uit een afbeelding kan op de website bij Branding. Het best: een vierkant logo als PNG. De code krijgt automatisch extra foutcorrectie, zodat hij gewoon blijft scannen. Test hem even met je telefoon.")
             }
 
             Section("Soorten opnames") {
