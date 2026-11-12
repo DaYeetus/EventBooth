@@ -13,6 +13,8 @@ struct EventEditView: View {
     @State private var name = ""
     @State private var hasDate = false
     @State private var date = Date()
+    @State private var multiDay = false
+    @State private var endDate = Date()
     @State private var location = ""
     @State private var client = ""
     @State private var title = ""
@@ -72,8 +74,14 @@ struct EventEditView: View {
                 TextField("Naam van het event", text: $name)
                 Toggle("Datum", isOn: $hasDate.animation())
                 if hasDate {
-                    DatePicker("Datum", selection: $date, displayedComponents: .date)
+                    DatePicker(multiDay ? "Eerste dag" : "Datum", selection: $date, displayedComponents: .date)
                         .environment(\.locale, Locale(identifier: "nl_NL"))
+                    Toggle("Meerdaags event", isOn: $multiDay.animation())
+                    if multiDay {
+                        DatePicker("Tot en met", selection: $endDate,
+                                   in: Calendar.current.date(byAdding: .day, value: 1, to: date)!..., displayedComponents: .date)
+                            .environment(\.locale, Locale(identifier: "nl_NL"))
+                    }
                 }
                 TextField("Locatie", text: $location)
                 TextField("Naam klant", text: $client)
@@ -222,11 +230,19 @@ struct EventEditView: View {
         } else {
             hasDate = false
         }
+        if let e = ev.eventEndDate, let parsed = Self.iso.date(from: e) {
+            multiDay = true
+            endDate = parsed
+        } else {
+            multiDay = false
+            endDate = Calendar.current.date(byAdding: .day, value: 1, to: date) ?? date
+        }
     }
 
     private func saveInfo() async {
         await save(["name": name.trimmingCharacters(in: .whitespaces),
                     "event_date": hasDate ? Self.iso.string(from: date) : "",
+                    "event_end_date": hasDate && multiDay && endDate > date ? Self.iso.string(from: endDate) : "",
                     "location": location, "client_name": client],
                    done: "Gegevens opgeslagen.")
     }

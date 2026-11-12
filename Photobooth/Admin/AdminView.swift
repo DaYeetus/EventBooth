@@ -228,12 +228,24 @@ struct EventPickerView: View {
     }()
 
     private func date(_ e: EventSummary) -> Date? { e.eventDate.flatMap { Self.iso.date(from: $0) } }
+    private func endDate(_ e: EventSummary) -> Date? { e.eventEndDate.flatMap { Self.iso.date(from: $0) } }
 
-    /// Dagen tot het event (0 = vandaag, negatief = geweest)
-    private func days(_ e: EventSummary) -> Int? {
-        guard let d = date(e) else { return nil }
+    private func dayDiff(_ d: Date) -> Int? {
         let cal = Calendar.current
         return cal.dateComponents([.day], from: cal.startOfDay(for: Date()), to: cal.startOfDay(for: d)).day
+    }
+
+    /// Dagen tot het event (0 = vandaag of nu bezig bij meerdaags, negatief = helemaal geweest)
+    private func days(_ e: EventSummary) -> Int? {
+        guard let d = date(e), let start = dayDiff(d) else { return nil }
+        if start < 0, let end = endDate(e).flatMap(dayDiff) { return end >= 0 ? 0 : end }
+        return start
+    }
+
+    /// Meerdaags event dat vandaag bezig is (niet de eerste dag)
+    private func busy(_ e: EventSummary) -> Bool {
+        guard let d = date(e), let s = dayDiff(d), s < 0, let end = endDate(e).flatMap(dayDiff) else { return false }
+        return end >= 0
     }
 
     private var filtered: [EventSummary] {
@@ -241,7 +253,7 @@ struct EventPickerView: View {
         let list = events.filter { e in
             if !showPast, let d = days(e), d < -3 { return false }
             guard !words.isEmpty else { return true }
-            let hay = [e.name, e.clientName ?? "", e.location ?? "", DateText.long(e.eventDate), e.eventDate ?? "", shortDate(e)]
+            let hay = [e.name, e.clientName ?? "", e.location ?? "", DateText.long(e.eventDate), e.eventDate ?? "", e.eventEndDate ?? "", shortDate(e)]
                 .joined(separator: " ").lowercased()
             return words.allSatisfy { hay.contains($0) }
         }
@@ -267,11 +279,15 @@ struct EventPickerView: View {
         let f = DateFormatter()
         f.locale = Locale(identifier: "nl_NL")
         f.dateFormat = "EEE d-MM-yyyy"
+        if let end = endDate(e), end > d {
+            return f.string(from: d) + " t/m " + f.string(from: end)
+        }
         return f.string(from: d)
     }
 
     private func whenText(_ e: EventSummary) -> String? {
         guard let d = days(e) else { return nil }
+        if busy(e) { return "nu bezig" }
         switch d {
         case 0: return "vandaag"
         case 1: return "morgen"

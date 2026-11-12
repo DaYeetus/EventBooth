@@ -9,6 +9,7 @@ struct EventSummary: Codable, Identifiable, Hashable {
     let name: String
     let clientName: String?
     let eventDate: String?
+    var eventEndDate: String? = nil     // laatste dag bij meerdaagse events
     let startTime: String?
     let endTime: String?
     let location: String?
@@ -29,6 +30,7 @@ struct EventConfig: Codable, Equatable {
     let name: String
     let clientName: String?
     let eventDate: String?
+    var eventEndDate: String? = nil     // laatste dag bij meerdaagse events
     let location: String?
     let updatedAt: String?
     let version: String?          // vingerafdruk; verandert als er online iets wijzigt
