@@ -10,6 +10,7 @@ struct AdminView: View {
     @EnvironmentObject var led: LEDController
     @EnvironmentObject var printer: PrintService
     @State private var crashText: String? = CrashLog.last
+    @State private var cleaning = false
     // (bijwerken als je terugkomt uit het ontwikkelaarsmenu)
 
     var body: some View {
@@ -102,6 +103,23 @@ struct AdminView: View {
                     } else if let err = uploads.lastError, uploads.pendingCount > 0 {
                         Text(err).font(.footnote).foregroundStyle(.red)
                     }
+                }
+
+                Section {
+                    let usage = uploads.localUsage()
+                    HStack {
+                        Label("Foto's op deze iPad", systemImage: "internaldrive")
+                        Spacer()
+                        Text("\(usage.megabytes) MB · \(usage.events) event(s)").foregroundStyle(.secondary)
+                    }
+                    Button(cleaning ? "Bezig met controleren…" : "Nu opruimen wat al online staat") {
+                        cleaning = true
+                        Task { _ = await uploads.cleanupArchives(); cleaning = false }
+                    }
+                    .disabled(cleaning)
+                    if let last = uploads.lastCleanup { Text(last).font(.footnote).foregroundStyle(.secondary) }
+                } header: { Text("Opslag") } footer: {
+                    Text("Foto's worden 1 dag na het event automatisch van de iPad verwijderd, maar alleen als de website heeft bevestigd dat álles er staat. Op de server blijven ze bewaard tot de ingestelde termijn (standaard 60 dagen).")
                 }
 
                 Section("Beveiliging") {

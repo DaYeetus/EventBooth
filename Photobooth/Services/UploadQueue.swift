@@ -55,7 +55,7 @@ final class UploadQueue: ObservableObject {
     }
 
     /// Sla een sessie op (archief + wachtrij) en start de upload.
-    func add(eventId: Int, eventName: String, token: String, takenAt: Date, printCount: Int, strip: Data, photos: [Data]) {
+    func add(eventId: Int, eventName: String, eventDate: String? = nil, token: String, takenAt: Date, printCount: Int, strip: Data, photos: [Data]) {
         let dir = queueDir.appendingPathComponent(token, isDirectory: true)
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         try? strip.write(to: dir.appendingPathComponent("strip.jpg"))
@@ -67,9 +67,10 @@ final class UploadQueue: ObservableObject {
             try? meta.write(to: dir.appendingPathComponent("meta.json"))
         }
 
-        // Archiefkopie
+        // Archiefkopie (tijdelijk: wordt na het event opgeruimd als alles op de server staat)
         let stamp = Self.stampFormatter.string(from: takenAt)
         let archive = archiveDir(eventId: eventId, eventName: eventName)
+        remember(token: token, eventId: eventId, eventDate: eventDate, in: archive)
         try? strip.write(to: archive.appendingPathComponent("\(stamp)-print.jpg"))
         for (i, p) in photos.enumerated() {
             try? p.write(to: archive.appendingPathComponent("\(stamp)-\(i + 1).jpg"))
@@ -80,7 +81,7 @@ final class UploadQueue: ObservableObject {
     }
 
     /// GIF, boomerang of video bewaren (archief + wachtrij) en uploaden
-    func addMotion(eventId: Int, eventName: String, token: String, takenAt: Date, kind: String, media: Data, ext: String, poster: Data) {
+    func addMotion(eventId: Int, eventName: String, eventDate: String? = nil, token: String, takenAt: Date, kind: String, media: Data, ext: String, poster: Data) {
         let dir = queueDir.appendingPathComponent(token, isDirectory: true)
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         try? media.write(to: dir.appendingPathComponent("media.\(ext)"))
@@ -90,7 +91,9 @@ final class UploadQueue: ObservableObject {
             try? meta.write(to: dir.appendingPathComponent("meta.json"))
         }
         let stamp = Self.stampFormatter.string(from: takenAt)
-        try? media.write(to: archiveDir(eventId: eventId, eventName: eventName).appendingPathComponent("\(stamp)-\(kind).\(ext)"))
+        let archive = archiveDir(eventId: eventId, eventName: eventName)
+        remember(token: token, eventId: eventId, eventDate: eventDate, in: archive)
+        try? media.write(to: archive.appendingPathComponent("\(stamp)-\(kind).\(ext)"))
         refreshCount()
         kick()
     }
@@ -108,6 +111,133 @@ final class UploadQueue: ObservableObject {
         refreshCount()
         kick()
     }
+
+    // MARK: Opruimen op de iPad
+
+    /// Gegevens per eventmap in het archief: welke sessies erin staan en wanneer het event was
+    private struct ArchiveInfo: Codable {
+        var eventId: Int
+        var eventDate: String?
+        var tokens: [String]
+    }
+
+    private func remember(token: String, eventId: Int, eventDate: String?, in dir: URL) {
+        let url = dir.appendingPathComponent(".sessies.json")
+        var info = (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(ArchiveInfo.self, from: $0) }
+            ?? ArchiveInfo(eventId: eventId, eventDate: eventDate, tokens: [])
+        if let eventDate { info.eventDate = eventDate }
+        if !info.tokens.contains(token) { info.tokens.append(token) }
+        if let data = try? JSONEncoder().encode(info) { try? data.write(to: url) }
+    }
+
+    private var cleanupTask: Task<Void, Never>?
+
+    /// Elke 6 uur (en bij het opstarten) kijken of er oude foto's van de iPad af kunnen.
+    func startCleanup() {
+        guard cleanupTask == nil else { return }
+        cleanupTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 60_000_000_000)      // eerst rustig opstarten
+            while !Task.isCancelled {
+                await self?.cleanupArchives()
+                try? await Task.sleep(nanoseconds: 6 * 3600 * 1_000_000_000)
+            }
+        }
+    }
+
+    /// Foto's van een event worden van de iPad verwijderd als:
+    ///  1. het event langer dan een dag geleden is,
+    ///  2. er voor dat event niets meer in de uploadwachtrij staat, en
+    ///  3. de server bevestigt dat álle sessies er echt (met bestand) staan.
+    /// Twijfel = niet verwijderen.
+    @discardableResult
+    func cleanupArchives(force: Bool = false) async -> String {
+        let log = PrintLog.shared
+        guard let api = APIClient(settings: settings) else { return "Geen server ingesteld." }
+        let docs = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let dirs = (try? fm.contentsOfDirectory(at: docs, includingPropertiesForKeys: [.contentModificationDateKey, .isDirectoryKey])) ?? []
+        let pendingEvents = Set(pendingItems().map { $0.1.eventId })
+        var removed = 0, kept = 0
+        var freed: Int64 = 0
+        for dir in dirs {
+            guard (try? dir.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true,
+                  let eventId = Int(dir.lastPathComponent.split(separator: "-").first ?? "") else { continue }
+            let infoURL = dir.appendingPathComponent(".sessies.json")
+            let info = (try? Data(contentsOf: infoURL)).flatMap { try? JSONDecoder().decode(ArchiveInfo.self, from: $0) }
+            let files = ((try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey])) ?? [])
+                .filter { !$0.lastPathComponent.hasPrefix(".") }
+
+            // 1. Wanneer mag het weg? Eventdatum + 1 dag (12:00), anders laatste foto + 1 dag
+            let lastFile = files.compactMap { try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }.max() ?? Date()
+            var base = Calendar.current.startOfDay(for: lastFile)
+            if let d = info?.eventDate, let parsed = Self.dayFormatter.date(from: d) { base = max(base, parsed) }
+            let deadline = base.addingTimeInterval(36 * 3600)
+            guard force || Date() >= deadline else { kept += 1; continue }
+
+            // 2. Nog iets in de wachtrij voor dit event? Dan niet.
+            guard !pendingEvents.contains(eventId) else {
+                log.add("opruimen", "\(dir.lastPathComponent): nog niet alles geüpload, blijft staan")
+                kept += 1; continue
+            }
+
+            // 3. Server laten bevestigen
+            let localCount = files.filter { $0.lastPathComponent.hasSuffix("-print.jpg") || ["gif", "mp4"].contains($0.pathExtension) }.count
+            do {
+                let r = try await api.verifySessions(eventId: eventId, tokens: info?.tokens ?? [])
+                let ok: Bool
+                if r.photosDeleted {
+                    ok = true                                   // al na de bewaartermijn van de server af
+                } else if let tokens = info?.tokens, !tokens.isEmpty {
+                    ok = r.missing.isEmpty
+                } else {
+                    ok = r.count >= localCount                  // oud archief zonder tokenlijst: op aantal
+                }
+                guard ok else {
+                    log.add("opruimen", "\(dir.lastPathComponent): server mist \(r.missing.count) sessie(s), blijft staan")
+                    kept += 1; continue
+                }
+            } catch {
+                log.add("opruimen", "\(dir.lastPathComponent): controle mislukt (\(error.localizedDescription)), blijft staan")
+                kept += 1; continue
+            }
+            let size = files.reduce(Int64(0)) { $0 + Int64((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+            do {
+                try fm.removeItem(at: dir)
+                removed += 1
+                freed += size
+                log.add("opruimen", "\(dir.lastPathComponent): \(files.count) bestanden (\(size / 1_048_576) MB) verwijderd, alles staat op de server")
+            } catch {
+                kept += 1
+            }
+        }
+        let text = removed == 0 ? "Niets op te ruimen (\(kept) event(s) nog bewaard)."
+            : "\(removed) event(s) opgeruimd, \(freed / 1_048_576) MB vrijgemaakt."
+        lastCleanup = text
+        return text
+    }
+
+    @Published private(set) var lastCleanup: String?
+
+    /// Hoeveel ruimte de foto's op deze iPad innemen
+    func localUsage() -> (events: Int, megabytes: Int) {
+        let docs = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        var total: Int64 = 0, events = 0
+        for dir in (try? fm.contentsOfDirectory(at: docs, includingPropertiesForKeys: [.isDirectoryKey])) ?? [] {
+            guard (try? dir.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true, Int(dir.lastPathComponent.split(separator: "-").first ?? "") != nil else { continue }
+            events += 1
+            let en = fm.enumerator(at: dir, includingPropertiesForKeys: [.fileSizeKey])
+            while let f = en?.nextObject() as? URL { total += Int64((try? f.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+        }
+        return (events, Int(total / 1_048_576))
+    }
+
+    private static let dayFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = .current
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
 
     private static let stampFormatter: DateFormatter = {
         let f = DateFormatter()

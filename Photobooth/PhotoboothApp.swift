@@ -95,7 +95,8 @@ struct RootView: View {
         // Wijzigingen op de website (LED-ring, layout, startscherm) meteen overnemen
         store.isBusy = { [weak booth] in booth?.isBusy ?? false }
         store.startAutoRefresh(settings: settings)
-        devLog.start(settings: settings)        // printlog online zetten (ontwikkelaarspagina)
+        devLog.start(settings: settings)
+        uploads.startCleanup()                  // foto's 1 dag na het event van de iPad (als alles online staat)        // printlog online zetten (ontwikkelaarspagina)
         PrintLog.shared.add("app", "gestart")
     }
 }

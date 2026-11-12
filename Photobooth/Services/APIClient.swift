@@ -136,6 +136,21 @@ struct APIClient {
         try FileManager.default.moveItem(at: tmp, to: dest)
     }
 
+    struct VerifyResult { let missing: [String]; let count: Int; let photosDeleted: Bool }
+
+    /// Welke sessies staan echt (met bestand) op de server?
+    func verifySessions(eventId: Int, tokens: [String]) async throws -> VerifyResult {
+        var r = request("api/v1/events/\(eventId)/verify", method: "POST")
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.httpBody = try JSONSerialization.data(withJSONObject: ["tokens": tokens])
+        let (data, resp) = try await Self.session.data(for: r)
+        try check(data, resp)
+        let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
+        guard obj["ok"] as? Bool == true else { throw APIError(message: "Onverwacht antwoord van de server") }
+        return VerifyResult(missing: obj["missing"] as? [String] ?? [], count: obj["count"] as? Int ?? 0,
+                            photosDeleted: obj["photos_deleted"] as? Bool ?? false)
+    }
+
     /// Printlog en crashmelding online zetten (alleen zichtbaar op de ontwikkelaarspagina)
     func uploadDevLog(printlog: String, crash: String?) async throws {
         var r = request("api/v1/devlog", method: "POST")
