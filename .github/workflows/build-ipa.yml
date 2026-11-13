@@ -32,7 +32,7 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             build | tee xcodebuild.log | grep -E "error:|warning:|BUILD (SUCCEEDED|FAILED)" || true
-          test -d build/Release-iphoneos/Photobooth.app || { echo "Bouwen mislukt, zie het logbestand"; exit 1; }
+          if grep -q "BUILD FAILED\|: error:" xcodebuild.log || [ ! -d build/Release-iphoneos/Photobooth.app ]; then echo "Bouwen mislukt, zie het logbestand"; exit 1; fi
 
       - name: .ipa maken
         run: |

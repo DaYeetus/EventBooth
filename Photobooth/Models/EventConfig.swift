@@ -32,6 +32,7 @@ struct EventConfig: Codable, Equatable {
     let clientName: String?
     let eventDate: String?
     var eventEndDate: String? = nil     // laatste dag bij meerdaagse events
+    var boothType: String? = nil        // "ipad" of "dslr"
     let location: String?
     let updatedAt: String?
     let version: String?          // vingerafdruk; verandert als er online iets wijzigt
