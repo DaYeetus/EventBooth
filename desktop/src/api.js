@@ -1,0 +1,87 @@
+'use strict';
+/* Praat met de website (zelfde API als de iPad-app). */
+
+class API {
+  constructor(store) { this.store = store; }
+
+  get configured() {
+    const s = this.store.get();
+    return !!(s.serverURL && s.deviceKey && s.deviceKey.length >= 40);
+  }
+
+  url(p) {
+    const base = this.store.get().serverURL.replace(/\/+$/, '');
+    return base + '/' + p.replace(/^\/+/, '');
+  }
+
+  headers(extra) {
+    return Object.assign({ Authorization: 'Bearer ' + this.store.get().deviceKey, Accept: 'application/json',
+      'User-Agent': 'PhotoboothDSLR/0.1' }, extra || {});
+  }
+
+  async request(p, opts = {}) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), opts.timeout || 30000);
+    try {
+      const r = await fetch(this.url(p), { ...opts, headers: this.headers(opts.headers), signal: ctrl.signal });
+      const text = await r.text();
+      let json = null;
+      try { json = text ? JSON.parse(text) : null; } catch (e) { /* geen JSON */ }
+      if (!r.ok) {
+        const msg = (json && json.error) || (r.status === 404 ? 'Niet gevonden (404). Klopt het server-adres? Of is de website nog niet bijgewerkt?' :
+          r.status === 401 ? 'Sleutel van deze computer klopt niet (401).' : 'Server gaf ' + r.status);
+        const err = new Error(msg); err.status = r.status; throw err;
+      }
+      return json;
+    } finally { clearTimeout(timer); }
+  }
+
+  ping() { return this.request('api/v1/ping', { timeout: 8000 }); }
+  events(all) { return this.request('api/v1/events' + (all ? '?all=1' : '')); }
+  event(id) { return this.request('api/v1/events/' + id); }
+  version(id) { return this.request('api/v1/events/' + id + '/version', { timeout: 8000 }); }
+
+  async download(url, dest) {
+    const fs = require('fs');
+    const r = await fetch(url, { headers: this.headers() });
+    if (!r.ok) throw new Error('Download mislukt (' + r.status + ')');
+    const buf = Buffer.from(await r.arrayBuffer());
+    fs.writeFileSync(dest + '.part', buf);
+    fs.renameSync(dest + '.part', dest);
+  }
+
+  /** Sessie uploaden: zelfde velden als de iPad (strip, losse foto's, token, tijd, prints). */
+  async uploadSession(item, files) {
+    const fs = require('fs');
+    const form = new FormData();
+    form.append('token', item.token);
+    form.append('taken_at', item.takenAt);
+    form.append('print_count', String(item.printCount || 0));
+    form.append('kind', item.kind || 'photo');
+    if (files.strip) form.append('strip', new Blob([fs.readFileSync(files.strip)], { type: 'image/jpeg' }), 'strip.jpg');
+    (files.photos || []).forEach((p, i) => form.append('photos[]', new Blob([fs.readFileSync(p)], { type: 'image/jpeg' }), 'photo_' + (i + 1) + '.jpg'));
+    return this.request('api/v1/events/' + item.eventId + '/sessions', { method: 'POST', body: form, timeout: 180000 });
+  }
+
+  /** Aantal prints bijwerken (zelfde sessie-endpoint; bestaande sessie wordt aangevuld). */
+  updatePrintCount(eventId, token, count) {
+    const form = new FormData();
+    form.append('token', token);
+    form.append('print_count', String(count));
+    return this.request('api/v1/events/' + eventId + '/sessions', { method: 'POST', body: form });
+  }
+
+  verify(eventId, tokens) {
+    return this.request('api/v1/events/' + eventId + '/verify', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tokens })
+    });
+  }
+
+  devlog(text) {
+    return this.request('api/v1/devlog', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ printlog: text })
+    });
+  }
+}
+
+module.exports = { API };

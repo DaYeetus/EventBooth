@@ -6,6 +6,7 @@ on:
   workflow_dispatch:      # handmatig starten met de knop
   push:
     branches: [main]      # en automatisch na elke nieuwe upload
+    paths-ignore: ['desktop/**', '.github/workflows/build-desktop.yml']   # niet bij wijzigingen aan de DSLR-app
 
 jobs:
   build:

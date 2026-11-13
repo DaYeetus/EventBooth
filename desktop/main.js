@@ -1,0 +1,222 @@
+'use strict';
+/* Photobooth DSLR – hoofdproces (Electron). Windows en Mac. */
+const { app, BrowserWindow, ipcMain, protocol, net, session, globalShortcut } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const crypto = require('crypto');
+const { pathToFileURL } = require('url');
+const { Store } = require('./src/store');
+const { API } = require('./src/api');
+const { EventSync } = require('./src/sync');
+const { UploadQueue } = require('./src/uploads');
+const { NetworkPrinter, discover, printSystem } = require('./src/printing');
+const { CameraHub } = require('./src/camera');
+
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'pbapp', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }
+]);
+
+// Testen/ontwikkelen: eigen gegevensmap en nep-camera
+if (process.env.PB_DATA) app.setPath('userData', process.env.PB_DATA);
+if (process.env.PB_FAKECAM) { app.commandLine.appendSwitch('use-fake-device-for-media-stream'); app.commandLine.appendSwitch('use-fake-ui-for-media-stream'); }
+
+let win = null;
+let store, api, sync, uploads, printer, camera;
+const DATA = () => app.getPath('userData');
+
+// ---------------------------------------------------------------- log
+const logLines = [];
+function log(tag, text) {
+  const t = new Date();
+  const line = t.toTimeString().slice(0, 8) + '.' + String(t.getMilliseconds()).padStart(3, '0') + '  [' + tag + '] ' + text;
+  logLines.push(line);
+  if (logLines.length > 1500) logLines.splice(0, logLines.length - 1500);
+  try { fs.appendFileSync(path.join(DATA(), 'log.txt'), line + '\n'); } catch (e) {}
+}
+
+// ---------------------------------------------------------------- venster
+function createWindow() {
+  const s = store.get();
+  win = new BrowserWindow({
+    width: 1280, height: 800, backgroundColor: '#000000', show: false,
+    fullscreen: !!s.kiosk, kiosk: !!s.kiosk, autoHideMenuBar: true,
+    title: 'Photobooth DSLR',
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false }
+  });
+  win.once('ready-to-show', () => win.show());
+  win.loadURL('pbapp://app/index.html');
+  win.webContents.on('before-input-event', (e, input) => {
+    if (input.type === 'keyDown' && input.control && input.shift && input.key.toLowerCase() === 'i') win.webContents.toggleDevTools();
+  });
+
+  // Bluetooth (LED-ring): apparaat kiezen. Bekend apparaat = automatisch, anders lijst naar het beheerscherm.
+  let btCallback = null;
+  win.webContents.on('select-bluetooth-device', (event, devices, callback) => {
+    event.preventDefault();
+    btCallback = callback;
+    const want = store.get().led.deviceId;
+    const known = want && devices.find(d => d.deviceId === want);
+    if (known) { btCallback = null; return callback(known.deviceId); }
+    win.webContents.send('bt:devices', devices.map(d => ({ id: d.deviceId, name: d.deviceName || '(zonder naam)' })));
+  });
+  ipcMain.removeHandler('bt:choose');
+  ipcMain.handle('bt:choose', (e, id) => { if (btCallback) { const cb = btCallback; btCallback = null; cb(id || ''); } return true; });
+}
+
+// ---------------------------------------------------------------- hulpfuncties
+function cacheUrl(abs) {
+  // Zelfde "origin" als de app (pbapp://app), zodat het scherm foto's in een canvas mag verwerken
+  const rel = path.relative(DATA(), abs).split(path.sep).map(encodeURIComponent).join('/');
+  return 'pbapp://app/__cache/' + rel;
+}
+
+function stateForRenderer() {
+  const cur = sync.current;
+  let event = null;
+  if (cur) {
+    const assetUrl = {};
+    for (const [id, f] of Object.entries(cur.assetFiles)) assetUrl[id] = cacheUrl(f);
+    event = { config: cur.config, assetUrl };
+  }
+  return {
+    settings: store.get(), event, version: app.getVersion(), platform: process.platform,
+    pendingUploads: uploads.pending().length, uploadError: uploads.lastError, syncStatus: sync.status,
+    configured: api.configured
+  };
+}
+
+function send(ch, data) { if (win && !win.isDestroyed()) win.webContents.send(ch, data); }
+
+// ---------------------------------------------------------------- IPC
+function setupIPC() {
+  ipcMain.handle('state:get', () => stateForRenderer());
+  ipcMain.handle('settings:set', (e, patch) => {
+    const before = store.get().kiosk;
+    const s = store.set(patch);
+    if (win && patch && 'kiosk' in patch && patch.kiosk !== before) { win.setKiosk(!!s.kiosk); win.setFullScreen(!!s.kiosk); }
+    return s;
+  });
+  ipcMain.handle('api:ping', async () => { try { await api.ping(); return { ok: true }; } catch (e) { return { ok: false, error: e.message }; } });
+  ipcMain.handle('events:list', async (e, all) => (await api.events(all)).events);
+  ipcMain.handle('event:select', async (e, id) => {
+    store.set({ eventId: id });
+    await sync.sync(id);
+    return stateForRenderer();
+  });
+  ipcMain.handle('event:sync', async () => { const id = store.get().eventId; if (id) await sync.sync(id); return stateForRenderer(); });
+  ipcMain.on('booth:busy', (e, busy) => { boothBusy = !!busy; });
+
+  ipcMain.handle('session:save', async (e, s) => {
+    const cfg = sync.current && sync.current.config;
+    const item = {
+      token: s.token, eventId: cfg.id, eventName: cfg.name, eventDate: cfg.event_end_date || cfg.event_date,
+      takenAt: s.takenAt, printCount: s.printCount || 0, kind: 'photo'
+    };
+    uploads.add(item, Buffer.from(s.strip), (s.photos || []).map(p => Buffer.from(p)), s.originals || []);
+    return true;
+  });
+  ipcMain.handle('session:prints', async (e, { token, count }) => {
+    if (uploads.setPrintCount(token, count)) return true;
+    const cfg = sync.current && sync.current.config;
+    try { await api.updatePrintCount(cfg.id, token, count); } catch (err) { log('upload', 'printaantal bijwerken mislukt: ' + err.message); }
+    return true;
+  });
+
+  ipcMain.handle('print', async (e, { jpeg, profile, copies, landscape, jobName }) => {
+    const s = store.get().print;
+    const buf = Buffer.from(jpeg);
+    const t0 = Date.now();
+    log('print', 'start: ' + copies + '× ' + profile + ' via ' + (s.mode === 'network' ? 'netwerk' : 'systeemprinter'));
+    try {
+      if (s.mode === 'network') {
+        const url = s.network[profile];
+        if (!url) throw new Error('Geen netwerkprinter gekozen voor ' + profile);
+        await printer.print(url, null, buf, jobName, copies, (err) => send('print:late-error', err.message));
+      } else {
+        const name = s.system[profile];
+        if (!name) throw new Error('Geen printer gekozen voor ' + profile);
+        for (let i = 0; i < copies; i++) await printSystem(BrowserWindow, buf, name, landscape);
+        log('print', 'naar ' + name + ' gestuurd in ' + (Date.now() - t0) + ' ms');
+      }
+      return { ok: true };
+    } catch (err) {
+      log('print', 'MISLUKT: ' + err.message);
+      return { ok: false, error: err.message };
+    }
+  });
+  ipcMain.handle('printers:discover', async () => discover(3500));
+  ipcMain.handle('printers:system', async () => (await win.webContents.getPrintersAsync()).map(p => ({ name: p.name, displayName: p.displayName || p.name, isDefault: p.isDefault })));
+  ipcMain.handle('printers:calibrate', async (e, url) => {
+    try { const t = await printer.calibrate(url); return { ok: true, text: 'Werkt: ' + (t.tls ? 'ipps' : 'ipp') + ' via ' + t.ip + ', Host ' + (t.hostHeader || 'IP-adres') }; }
+    catch (err) { return { ok: false, text: err.message }; }
+  });
+
+  ipcMain.handle('camera:test', () => camera.test());
+  ipcMain.handle('camera:startLive', async () => { try { return await camera.startLive(); } catch (e) { log('camera', 'live view: ' + e.message); return null; } });
+  ipcMain.handle('camera:stopLive', () => camera.stopLive());
+  ipcMain.handle('camera:capture', async (e, token, n) => {
+    const f = path.join(DATA(), 'opnames', token, 'shot-' + n + '.jpg');
+    try { await camera.capture(f); return { ok: true, path: f, url: cacheUrl(f) }; }
+    catch (err) { log('camera', 'foto mislukt: ' + err.message); return { ok: false, error: err.message }; }
+  });
+
+  ipcMain.handle('log:add', (e, tag, text) => log(tag, text));
+  ipcMain.handle('log:get', () => logLines.join('\n'));
+  ipcMain.handle('log:upload', async () => { try { await api.devlog(logLines.join('\n')); return 'Online gezet.'; } catch (e) { return 'Mislukt: ' + e.message; } });
+  ipcMain.handle('cleanup:run', () => uploads.cleanup());
+  ipcMain.handle('app:quit', () => app.quit());
+  ipcMain.handle('token:new', () => crypto.randomBytes(16).toString('hex'));
+}
+
+let boothBusy = false;
+
+// ---------------------------------------------------------------- start
+app.whenReady().then(async () => {
+  store = new Store(DATA());
+  api = new API(store);
+  sync = new EventSync(DATA(), api, log);
+  uploads = new UploadQueue(DATA(), api, log);
+  printer = new NetworkPrinter(store, log);
+  camera = new CameraHub(store, log);
+  log('app', 'gestart (versie ' + app.getVersion() + ', ' + process.platform + ')');
+
+  // pbapp://app/...          -> bestanden van de app
+  // pbapp://app/__cache/...  -> bestanden in de gebruikersmap (event-bestanden, opnames)
+  protocol.handle('pbapp', (req) => {
+    const u = new URL(req.url);
+    let rel = decodeURIComponent(u.pathname).replace(/^\/+/, '');
+    const isCache = rel.startsWith('__cache/');
+    if (isCache) rel = rel.slice('__cache/'.length);
+    const root = isCache ? DATA() : path.join(__dirname, 'renderer');
+    const abs = path.normalize(path.join(root, rel));
+    if (!abs.startsWith(path.normalize(root))) return new Response('Nee', { status: 403 });
+    return net.fetch(pathToFileURL(abs).toString());
+  });
+
+  // Camera (webcam/capturekaart) en Bluetooth zonder extra vragen toestaan
+  session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(['media', 'bluetooth', 'fullscreen'].includes(perm)));
+  session.defaultSession.setPermissionCheckHandler(() => true);
+
+  setupIPC();
+  sync.isBusy = () => boothBusy;
+  sync.onChange = () => send('event:changed', stateForRenderer());
+  uploads.onStatus = (n) => send('uploads:status', { pending: n, error: uploads.lastError });
+
+  const id = store.get().eventId;
+  if (id) sync.loadCached(id);
+  createWindow();
+  if (id && api.configured) sync.sync(id).catch(e => log('sync', e.message));
+  sync.startAutoRefresh();
+  printer.startKeepWarm();
+  uploads.kick();
+  setInterval(() => uploads.kick(), 60000);
+  setTimeout(() => uploads.cleanup().then(t => log('opruimen', t)), 60000);
+  setInterval(() => uploads.cleanup().then(t => log('opruimen', t)), 6 * 3600 * 1000);
+  setInterval(() => { if (api.configured) api.devlog(logLines.join('\n')).catch(() => {}); }, 120000);
+
+  // Noodknop: Ctrl/Cmd+Shift+Q sluit de app af (ook in kioskmodus)
+  globalShortcut.register('CommandOrControl+Shift+Q', () => app.quit());
+});
+
+app.on('window-all-closed', () => app.quit());
+app.on('will-quit', () => globalShortcut.unregisterAll());

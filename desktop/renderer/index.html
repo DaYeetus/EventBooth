@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>Photobooth DSLR</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' pbapp: blob: data:; img-src 'self' pbapp: blob: data: http://127.0.0.1:* http://localhost:*; media-src 'self' pbapp: blob: mediastream:; style-src 'self' 'unsafe-inline'; font-src 'self' pbapp: blob: data:; script-src 'self'">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Startscherm -->
+  <section id="idle" class="screen">
+    <div id="idle-bg"></div>
+    <video id="idle-video" muted loop playsinline></video>
+    <div id="idle-overlay">
+      <h1 id="idle-title"></h1>
+      <p id="idle-sub"></p>
+      <div id="idle-btn" class="pill"></div>
+    </div>
+    <div id="idle-noevent" hidden>
+      <h1>Nog geen event gekozen</h1>
+      <p>Houd linksboven 1,5 seconde ingedrukt (of tik er 5× snel) voor het beheer.</p>
+    </div>
+  </section>
+
+  <!-- Live view + aftellen -->
+  <section id="shoot" class="screen" hidden>
+    <video id="live-video" muted playsinline></video>
+    <img id="live-img" alt="" hidden>
+    <div id="live-missing" hidden>Geen live-beeld van de camera</div>
+    <div id="count-wrap">
+      <div id="count-shot"></div>
+      <div id="count-ring"><span id="count-num"></span></div>
+    </div>
+    <div id="flash"></div>
+    <div id="shot-preview" hidden><img alt=""></div>
+  </section>
+
+  <!-- Verwerken -->
+  <section id="busy" class="screen" hidden>
+    <div class="spinner"></div>
+    <p id="busy-text">Even geduld…</p>
+  </section>
+
+  <!-- Resultaat -->
+  <section id="result" class="screen" hidden>
+    <div id="res-left"></div>
+    <div id="res-photo"><img id="res-img" alt=""></div>
+    <div id="res-side">
+      <h2 id="res-title">Wat een plaatje!</h2>
+      <div id="res-copies" hidden></div>
+      <button id="btn-print" class="big filled">🖨️ Print</button>
+      <button id="btn-qr" class="big filled">▦ QR-code</button>
+      <div id="res-qr" hidden><canvas id="qr-canvas" width="520" height="520"></canvas><p>Scan met je telefoon voor je foto</p></div>
+      <p id="res-status"></p>
+      <button id="btn-done" class="small-outline">Klaar</button>
+    </div>
+    <div id="presence" hidden>
+      <div class="presence-card">
+        <h2>Ben je er nog?</h2>
+        <div id="presence-count"></div>
+        <div class="row"><button id="presence-yes" class="big filled">Ja</button><button id="presence-no" class="big outline">Nee</button></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Melding -->
+  <section id="message" class="screen" hidden><p id="message-text"></p></section>
+
+  <!-- Verborgen hoeken voor het beheer -->
+  <div class="hot" id="hot-left"></div><div class="hot" id="hot-right"></div>
+
+  <!-- Beheer -->
+  <div id="admin" hidden></div>
+
+  <script src="vendor/layout-render.js"></script>
+  <script src="vendor/qrcode.js"></script>
+  <script src="led.js"></script>
+  <script src="booth.js"></script>
+  <script src="admin.js"></script>
+</body>
+</html>

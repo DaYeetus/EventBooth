@@ -10,6 +10,7 @@ struct EventSummary: Codable, Identifiable, Hashable {
     let clientName: String?
     let eventDate: String?
     var eventEndDate: String? = nil     // laatste dag bij meerdaagse events
+    var boothType: String? = nil        // ipad | dslr
     let startTime: String?
     let endTime: String?
     let location: String?

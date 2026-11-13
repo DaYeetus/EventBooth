@@ -19,7 +19,13 @@ struct AdminView: View {
                 Section("Event") {
                     if let ev = store.current {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(ev.name).font(.headline)
+                            HStack(spacing: 6) {
+                                Text(ev.name).font(.headline)
+                                if ev.boothType == "dslr" {
+                                    Text("📷 DSLR").font(.caption.bold()).padding(.horizontal, 6).padding(.vertical, 2)
+                                        .background(Capsule().fill(Color.orange.opacity(0.25)))
+                                }
+                            }
                             Text([DateText.long(ev.eventDate), "\(ev.layout.format) · \(ev.shots) foto's"].filter { !$0.isEmpty }.joined(separator: " · "))
                                 .font(.subheadline).foregroundStyle(.secondary)
                             if let last = store.lastSync {
