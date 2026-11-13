@@ -238,6 +238,8 @@
       '<div class="row"><div style="flex:1"><strong id="t-cur"></strong></div><button class="btn" id="t-learn">Knop koppelen</button><button class="btn sec" id="t-reset">Standaard</button></div>' +
       '<p id="t-msg" class="hint"></p></div>' +
       '<div class="card"><h2>Geluiden</h2>' +
+      (S.event && S.event.config.settings.sounds && S.event.config.settings.sounds.source === 'event'
+        ? '<p class="ok"><strong>Het event "' + esc(S.event.config.name) + '" heeft eigen geluiden (ingesteld op de website, tab Geluid). Die gaan vóór de instellingen hieronder.</strong></p>' : '') +
       slots.map(function (x) {
         return '<label>' + x[1] + '</label><div class="row"><select id="s-' + x[0] + '" style="flex:1">' + opts + '</select>' +
           '<button class="btn sec" id="s-play-' + x[0] + '">▶︎ Afspelen</button></div>' +

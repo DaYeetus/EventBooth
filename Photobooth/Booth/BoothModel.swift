@@ -208,7 +208,7 @@ final class BoothModel: ObservableObject {
         }
     }
 
-    private func startWatch(idle: Double, confirm: Int) {
+    private func startWatch(idle: Double, confirm: Int, ask: Bool = true) {
         watchTask?.cancel()
         lastTouch = Date()
         askPresence = false
@@ -222,6 +222,10 @@ final class BoothModel: ObservableObject {
                 }
                 if !self.askPresence {
                     if Date().timeIntervalSince(self.lastTouch) >= idle {
+                        if !ask {                          // zonder vraag terug naar het startscherm
+                            self.finishSession()
+                            return
+                        }
                         self.presenceDeadline = Date().addingTimeInterval(Double(confirm))
                         self.presenceCountdown = confirm
                         self.askPresence = true
@@ -248,7 +252,9 @@ final class BoothModel: ObservableObject {
 
         led.countdown(s.led)
         for shot in 1...total {
-            for value in stride(from: s.capture.countdown, through: 1, by: -1) {
+            let next = s.capture.countdownNext ?? 0
+            let secs = shot > 1 && next > 0 ? next : s.capture.countdown
+            for value in stride(from: secs, through: 1, by: -1) {
                 phase = .countdown(shot: shot, total: total, value: value)
                 guard await pause(1) else { return }
             }
@@ -321,7 +327,7 @@ final class BoothModel: ObservableObject {
         showQR = false
         phase = .result
         let rs = s.result ?? ResultSettings()
-        startWatch(idle: Double(rs.idleSeconds), confirm: rs.confirmSeconds)
+        startWatch(idle: Double(rs.idleSeconds), confirm: rs.confirmSeconds, ask: rs.ask ?? true)
     }
 
     // MARK: GIF, boomerang en video
@@ -440,7 +446,7 @@ final class BoothModel: ObservableObject {
         showQR = true      // niet printbaar: de QR-code meteen tonen
         phase = .result
         let rs = s.result ?? ResultSettings()
-        startWatch(idle: Double(rs.idleSeconds), confirm: rs.confirmSeconds)
+        startWatch(idle: Double(rs.idleSeconds), confirm: rs.confirmSeconds, ask: rs.ask ?? true)
     }
 
     private func cleanUpAudio(_ used: Bool) async {

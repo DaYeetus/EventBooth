@@ -140,10 +140,14 @@ struct VideoSettings: Codable, Equatable {
 struct ResultSettings: Codable, Equatable {
     var idleSeconds: Int = 10
     var confirmSeconds: Int = 10
+    /// false = na idleSeconds zonder vraag terug naar het startscherm
+    var ask: Bool? = true
 }
 
 struct CaptureSettings: Codable, Equatable {
     var countdown: Int
+    /// Aftellen voor de 2e en volgende foto (0/nil = zelfde als `countdown`)
+    var countdownNext: Int? = nil
     var between: Int
     var reviewSeconds: Int
     var retake: Bool

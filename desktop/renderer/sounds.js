@@ -125,7 +125,8 @@
         var file = s.files && s.files[slot];
         if (!file) return;
         if (current) { current.pause(); }
-        var a = new Audio('pbapp://app/__cache/' + file.split('/').map(encodeURIComponent).join('/'));
+        // Van de website (event): al een volledig pbapp-adres; eigen bestand van de laptop: pad in de gebruikersmap
+        var a = new Audio(/^pbapp:/.test(file) ? file : 'pbapp://app/__cache/' + file.split('/').map(encodeURIComponent).join('/'));
         a.volume = vol;
         a.play().catch(function (e) { window.pb.log('geluid', 'afspelen mislukt: ' + e.message); });
         current = a;

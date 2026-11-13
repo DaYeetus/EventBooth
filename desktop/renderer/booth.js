@@ -20,7 +20,17 @@
     ['idle', 'shoot', 'busy', 'result', 'message'].forEach(function (s) { $(s).hidden = s !== id; });
     $('live').hidden = !(id === 'shoot' || (id === 'idle' && alwaysLive()));
   }
-  function sound(slot) { if (window.PBSound) window.PBSound.play(slot, S.settings); }
+  /** Geluiden: van het event (website) als die daar ingesteld zijn, anders die van deze laptop */
+  function soundSettings() {
+    var es = set() && set().sounds;
+    if (es && es.source === 'event') {
+      var files = {};
+      ['trigger', 'shot', 'result'].forEach(function (k) { var id = es[k + '_asset']; files[k] = (id && S.event.assetUrl[id]) || ''; });
+      return { sounds: { volume: es.volume, trigger: es.trigger, shot: es.shot, result: es.result, files: files } };
+    }
+    return S.settings;
+  }
+  function sound(slot) { if (window.PBSound) window.PBSound.play(slot, soundSettings()); }
   function log(t) { window.pb.log('booth', t); }
 
   // ------------------------------------------------------------ event toepassen
@@ -170,7 +180,8 @@
 
   // ------------------------------------------------------------ aftellen
   async function countdown(n, total) {
-    var secs = Math.max(1, set().capture.countdown || 3);
+    var cap = set().capture;
+    var secs = Math.max(1, (n > 1 && cap.countdown_next > 0 ? cap.countdown_next : cap.countdown) || 3);
     $('count-shot').textContent = total > 1 ? 'Foto ' + n + ' van ' + total : '';
     if (S.settings.led.enabled) window.PBLED.countdown(set().led);
     for (var i = secs; i >= 1; i--) {
@@ -228,7 +239,7 @@
         // Even laten zien
         $('shot-preview').querySelector('img').src = prep.url;
         $('shot-preview').hidden = false;
-        await sleep(Math.max(800, (set().capture.between || 2) * 1000 * (n < total ? 1 : 0.6)));
+        await sleep(Math.max(800, (set().capture.between || 2) * 1000));
         $('shot-preview').hidden = true;
       }
       if (!alwaysLive()) await stopLive();
@@ -338,6 +349,7 @@
       window.pb.setPrints(session.token, session.printed);
       $('res-status').textContent = copies === 1 ? 'Je foto komt uit de printer' : 'Je ' + copies + ' prints komen uit de printer';
       if (printsLeft() <= 0) btn.hidden = true;
+      armPresence();   // na het printen opnieuw de volle tijd laten staan
       setTimeout(function () { btn.disabled = false; }, 4000);
     } else {
       $('res-status').textContent = 'Printen lukt nu even niet. Je foto is wel bewaard; scan de QR-code.';
@@ -380,7 +392,7 @@
     clearTimeout(presenceTimer); clearInterval(presenceTick);
     $('presence').hidden = true;
     var r = ev().settings.result || {};
-    presenceTimer = setTimeout(askPresence, (r.idle_seconds || 10) * 1000);
+    presenceTimer = setTimeout(r.ask === false ? finish : askPresence, (r.idle_seconds || 10) * 1000);
   }
   function askPresence() {
     var r = ev().settings.result || {};
