@@ -78,6 +78,9 @@ button { font: inherit; cursor: pointer; }
 #admin .btn { border: 0; border-radius: 10px; padding: 9px 16px; background: #e8336d; color: #fff; font-weight: 700; font-size: 14px; }
 #admin .btn.sec { background: #e6e6ea; color: #1d1b20; }
 #admin .btn.danger { background: #c0392b; }
+#admin .head-btns { display: flex; gap: 8px; }
+#admin .btn.armed { background: #8e1b10; outline: 3px solid #ffb3a8; }
+#noevent-quit { margin-top: 3vh; border: 2px solid rgba(255,255,255,.5); background: transparent; color: #fff; border-radius: 999px; padding: 10px 26px; font-size: 16px; cursor: pointer; }
 #admin .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
 #admin .hint { color: #666; font-size: 13px; margin-top: 6px; }
 #admin .ok { color: #1e8449; } #admin .err { color: #c0392b; }

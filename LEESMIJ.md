@@ -174,3 +174,11 @@ Zeg het maar als je iets weg wilt of erbij wilt. Ideeën die er nu nog niet in z
 - E-mail of sms vanaf de iPad
 - Een statistiekenpagina
 - Het per event uitzetten van onderdelen op de voorstelpagina
+
+## Deelstation (losse iPad)
+Elke iPad met iPadOS 17 of nieuwer (iPad 6e generatie / 2018 en nieuwer, alle Air-, mini- en Pro-modellen vanaf 2018) kan als deelstation dienen.
+1. Installeer dezelfde Photobooth-app, vul in het beheer de verbinding in (maak op de website een apart apparaat aan, bijv. "Deelstation 1") en kies het event.
+2. Beheer › **Gebruik van deze iPad** › **Deelstation**. Camera en LED-ring gaan dan uit.
+3. Gasten zien alle foto's van het event (nieuwste bovenaan, elke 5 seconden bijgewerkt), tikken hun foto aan en kunnen hem downloaden via de QR-code en/of printen.
+4. Wat er mag stel je per event in op de website: event › **Delen** › **Deelstation**: QR aan/uit, printen aan/uit, aantal exemplaren per keer en maximaal aantal prints per foto. Het maximum aantal prints van het event telt mee.
+5. Printer: kies in het beheer van het deelstation dezelfde printer (Printers), net als bij de photobooth.

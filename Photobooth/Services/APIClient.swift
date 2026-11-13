@@ -139,6 +139,29 @@ struct APIClient {
     struct VerifyResult { let missing: [String]; let count: Int; let photosDeleted: Bool }
 
     /// Welke sessies staan echt (met bestand) op de server?
+    /// Deelstation: alle foto's van het event (nieuwste eerst) + instellingen
+    func station(eventId: Int) async throws -> StationResponse {
+        let (data, resp) = try await Self.session.data(for: request("api/v1/events/\(eventId)/station"))
+        try check(data, resp)
+        let d = JSONDecoder()
+        d.keyDecodingStrategy = .convertFromSnakeCase
+        return try d.decode(StationResponse.self, from: data)
+    }
+
+    struct PrintedResult: Decodable { let printCount: Int; let totalPrints: Int }
+
+    /// Deelstation: geprinte exemplaren bijtellen
+    func markPrinted(eventId: Int, token: String, add: Int) async throws -> PrintedResult {
+        var r = request("api/v1/events/\(eventId)/sessions/\(token)/printed", method: "POST")
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.httpBody = try JSONSerialization.data(withJSONObject: ["add": add])
+        let (data, resp) = try await Self.session.data(for: r)
+        try check(data, resp)
+        let d = JSONDecoder()
+        d.keyDecodingStrategy = .convertFromSnakeCase
+        return try d.decode(PrintedResult.self, from: data)
+    }
+
     func verifySessions(eventId: Int, tokens: [String]) async throws -> VerifyResult {
         var r = request("api/v1/events/\(eventId)/verify", method: "POST")
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")

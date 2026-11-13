@@ -22,7 +22,7 @@ Beheer openen: houd linksboven (of rechtsboven) **1,5 seconde** ingedrukt of tik
 4. **Printer:** *Netwerk* (WCM Plus, zelfde snelle methode als de iPad) of *printer van deze computer* (DNP met USB).
 5. **LED en flits:** flitser van de camera, of de LED-ring (Bluetooth, SP105E/SP107E).
 
-Afsluiten: **Ctrl+Shift+Q** (Mac: **Cmd+Shift+Q**). Een draadloze knop/buzzer die als Spatie of Enter werkt, start ook een sessie.
+Afsluiten: knop **⏻ Afsluiten** rechtsboven in het beheer (2× klikken), of **Ctrl+Shift+Q** (Mac: **Cmd+Shift+Q**). Een draadloze knop/buzzer die als Spatie of Enter werkt, start ook een sessie.
 
 ## Bekend in deze eerste versie
 - Alleen foto's (strips/4x6). GIF, boomerang en video volgen.

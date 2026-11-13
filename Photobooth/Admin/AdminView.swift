@@ -16,6 +16,20 @@ struct AdminView: View {
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    Picker("Deze iPad gebruiken als", selection: $settings.deviceMode) {
+                        Text("Photobooth").tag("booth")
+                        Text("Deelstation").tag("station")
+                    }
+                    .pickerStyle(.segmented)
+                } header: {
+                    Text("Gebruik van deze iPad")
+                } footer: {
+                    Text(settings.isStation
+                         ? "Deelstation: gasten zien alle foto's van het event en kunnen ze via de QR-code downloaden en/of printen. Wat er mag (QR, printen, aantal) stel je op de website in bij het event › Delen › Deelstation. Camera en LED-ring staan uit."
+                         : "Photobooth: maakt de foto's. Kies Deelstation voor een losse iPad waarop gasten hun foto's terugvinden.")
+                }
+
                 Section("Event") {
                     if let ev = store.current {
                         VStack(alignment: .leading, spacing: 4) {

@@ -58,6 +58,18 @@
     window.Booth.reload();
   }
 
+  // Afsluiten: 2× klikken (voorkomt per ongeluk afsluiten tijdens een event)
+  function armQuit(btn) {
+    var label = btn.textContent, timer = null;
+    btn.onclick = function () {
+      if (btn.classList.contains('armed')) { btn.textContent = 'Afsluiten…'; window.pb.quit(); return; }
+      btn.classList.add('armed');
+      btn.textContent = 'Zeker? Klik nogmaals';
+      clearTimeout(timer);
+      timer = setTimeout(function () { btn.classList.remove('armed'); btn.textContent = label; }, 3000);
+    };
+  }
+
   // ------------------------------------------------------------ opbouw
   var TABS = [['verbinding', 'Verbinding'], ['event', 'Event'], ['camera', 'Camera'], ['printer', 'Printer'], ['led', 'LED en flits'], ['overig', 'Overig']];
 
@@ -67,10 +79,11 @@
     var e = S.event && S.event.config;
     root.innerHTML = '<div class="wrap"><header><div><h1>Beheer</h1><div class="hint">' +
       (e ? 'Event: <strong>' + esc(e.name) + '</strong>' + (e.booth_type === 'ipad' ? ' <span class="err">(dit is een iPad-event)</span>' : '') : 'Nog geen event gekozen') +
-      ' · versie ' + esc(S.version) + '</div></div><button class="btn" id="adm-close">Naar photobooth</button></header>' +
+      ' · versie ' + esc(S.version) + '</div></div><div class="head-btns"><button class="btn danger" id="adm-quit">⏻ Afsluiten</button><button class="btn" id="adm-close">Naar photobooth</button></div></header>' +
       '<div class="tabs">' + TABS.map(function (t) { return '<button data-tab="' + t[0] + '" class="' + (t[0] === tab ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</div>' +
       '<div id="adm-body"></div></div>';
     $('adm-close').onclick = close;
+    armQuit($('adm-quit'));
     root.querySelectorAll('.tabs button').forEach(function (b) { b.onclick = function () { tab = b.getAttribute('data-tab'); render(); }; });
     ({ verbinding: tabConnection, event: tabEvent, camera: tabCamera, printer: tabPrinter, led: tabLed, overig: tabOther })[tab]($('adm-body'));
   }
@@ -340,7 +353,7 @@
     async function loadLog() { var t = await window.pb.getLog(); $('o-logtext').textContent = t; $('o-logtext').scrollTop = 1e9; }
     $('o-log').onclick = loadLog;
     $('o-logup').onclick = async function () { $('o-lres').textContent = await window.pb.uploadLog(); };
-    $('o-quit').onclick = function () { window.pb.quit(); };
+    armQuit($('o-quit'));
     loadLog();
   }
 })();

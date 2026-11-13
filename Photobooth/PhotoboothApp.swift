@@ -57,10 +57,21 @@ struct RootView: View {
     @State private var devLog = DevLogUploader()
 
     var body: some View {
-        BoothView()
+        Group {
+            if settings.isStation {
+                StationView()
+            } else {
+                BoothView()
+            }
+        }
             .onAppear(perform: startUp)
             .onChange(of: store.current) { _, _ in
-                if !booth.isBusy { booth.enterIdle() }
+                if !settings.isStation && !booth.isBusy { booth.enterIdle() }
+            }
+            .onChange(of: settings.deviceMode) { _, mode in
+                // Camera en LED alleen in photobooth-stand
+                if mode == "station" { camera.stop(); led.enabled = false }
+                else { camera.requestAccessAndStart(); led.enabled = settings.ledEnabled; booth.enterIdle() }
             }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active {
@@ -75,19 +86,19 @@ struct RootView: View {
         started = true
         UIApplication.shared.isIdleTimerDisabled = true   // scherm nooit op slot
 
-        camera.requestAccessAndStart()
+        if !settings.isStation { camera.requestAccessAndStart() }
         printer.requestLocalNetworkAccess()   // vraagt meteen om 'Lokaal netwerk' (nodig voor AirPrint)
         printer.startWarmUp()                 // printers alvast opzoeken, zodat printen meteen werkt
         camera.apply(settings.camera)
 
-        led.enabled = settings.ledEnabled
+        led.enabled = settings.ledEnabled && !settings.isStation
         led.onPairedChange = { id in settings.ledPeripheralId = id }
         led.onTypeChange = { t in settings.ledType = t.rawValue }
         led.restore(pairedId: settings.ledPeripheralId, type: LEDControllerType(rawValue: settings.ledType) ?? .sp105e)
 
         if let id = settings.selectedEventId {
             store.loadCached(id: id)          // direct starten, ook zonder internet
-            booth.enterIdle()
+            if !settings.isStation { booth.enterIdle() }
             Task { await store.sync(id: id, settings: settings) }   // daarna bijwerken als er internet is
         }
         uploads.kick()

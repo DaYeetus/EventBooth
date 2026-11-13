@@ -384,6 +384,13 @@
 
   // ------------------------------------------------------------ bediening
   $('idle').addEventListener('click', startSession);
+  $('noevent-quit').addEventListener('click', function (e) {
+    e.stopPropagation();
+    var b = e.currentTarget;
+    if (b.dataset.armed) { window.pb.quit(); return; }
+    b.dataset.armed = '1'; b.textContent = 'Zeker? Klik nogmaals';
+    setTimeout(function () { delete b.dataset.armed; b.textContent = '⏻ App afsluiten'; }, 3000);
+  });
   $('btn-print').addEventListener('click', doPrint);
   $('btn-qr').addEventListener('click', function () { toggleQR(); });
   $('btn-done').addEventListener('click', finish);

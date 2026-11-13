@@ -43,6 +43,9 @@ final class AppSettings: ObservableObject {
     @Published var ledPeripheralId: String? { didSet { defaults.set(ledPeripheralId, forKey: "ledPeripheralId") } }
     @Published var ledType: String { didSet { defaults.set(ledType, forKey: "ledType") } }
     @Published var ledEnabled: Bool { didSet { defaults.set(ledEnabled, forKey: "ledEnabled") } }
+    /// "booth" = photobooth met camera, "station" = deelstation (foto's terugkijken, QR en printen)
+    @Published var deviceMode: String { didSet { defaults.set(deviceMode, forKey: "deviceMode") } }
+    var isStation: Bool { deviceMode == "station" }
 
     init() {
         serverURL = defaults.string(forKey: "serverURL") ?? "https://www.eventvrienden.nl/Photobooth"
@@ -56,6 +59,7 @@ final class AppSettings: ObservableObject {
         ledPeripheralId = defaults.string(forKey: "ledPeripheralId")
         ledType = defaults.string(forKey: "ledType") ?? "sp105e"
         ledEnabled = defaults.object(forKey: "ledEnabled") as? Bool ?? true
+        deviceMode = defaults.string(forKey: "deviceMode") ?? "booth"
         if let data = defaults.data(forKey: "cameraTuning"), let c = try? JSONDecoder().decode(CameraTuning.self, from: data) {
             camera = c
         } else {
