@@ -60,6 +60,7 @@ struct EventSettings: Codable, Equatable {
     var gif: GifSettings?
     var boomerang: BoomerangSettings?
     var video: VideoSettings?
+    var colors: BoothColors?        // kleuren op de iPad (ontbreekt bij oudere websiteversies)
 
     /// Soorten opnames die gasten kunnen kiezen (altijd minstens één)
     var enabledModes: [CaptureMode] {
@@ -175,6 +176,15 @@ struct LEDSettings: Codable, Equatable {
 struct CameraEventSettings: Codable, Equatable {
     var mirrorPreview: Bool
     var mirrorPhoto: Bool
+}
+
+/// Kleuren van de knoppen en schermen op de iPad (nil = volgt de hoofdkleur)
+struct BoothColors: Codable, Equatable {
+    var button: String?
+    var buttonText: String?
+    var highlight: String?
+    var text: String?
+    var background: String?
 }
 
 struct Branding: Codable, Equatable {

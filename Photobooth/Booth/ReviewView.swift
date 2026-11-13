@@ -7,7 +7,9 @@ struct ReviewView: View {
     let event: EventConfig
     @EnvironmentObject var booth: BoothModel
 
-    private var primary: Color { Color(hex: event.branding.primary) }
+    private var primary: Color { event.buttonColor }
+    private var buttonText: Color { event.buttonTextColor }
+    private var textColor: Color { event.screenTextColor }
 
     var body: some View {
         GeometryReader { geo in
@@ -46,8 +48,8 @@ struct ReviewView: View {
                 .frame(width: geo.size.width, height: geo.size.height)
             }
         }
-        .background(Color.black.ignoresSafeArea())
-        .foregroundStyle(.white)
+        .background(event.screenBackground.ignoresSafeArea())
+        .foregroundStyle(textColor)
         .contentShape(Rectangle())
         // Elke aanraking (ook op knoppen) stelt "Ben je er nog?" uit
         .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in booth.touch() })
@@ -150,13 +152,13 @@ struct ReviewView: View {
                 if let status = printStatus {
                     Text(status)
                         .font(.system(size: 22, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.white.opacity(0.85))
+                        .foregroundStyle(textColor.opacity(0.85))
                         .multilineTextAlignment(.center)
                 }
                 if event.layout.format == "2x6" && r.printAllowed && booth.printState == .ready {
                     Text("Per print krijg je 2 strips")
                         .font(.system(size: 18))
-                        .foregroundStyle(.white.opacity(0.6))
+                        .foregroundStyle(textColor.opacity(0.6))
                 }
 
                 if r.allowRetake && booth.printedThisSession == 0 && booth.printState != .printing {
@@ -165,7 +167,7 @@ struct ReviewView: View {
                             .font(.system(size: 22, weight: .bold, design: .rounded))
                             .padding(.horizontal, 30)
                             .padding(.vertical, 14)
-                            .background(Capsule().stroke(.white.opacity(0.6), lineWidth: 2))
+                            .background(Capsule().stroke(textColor.opacity(0.6), lineWidth: 2))
                     }
                     .buttonStyle(.plain)
                 }
@@ -200,9 +202,10 @@ struct ReviewView: View {
                     if filled {
                         Capsule().fill(primary)
                     } else {
-                        Capsule().stroke(.white, lineWidth: 3)
+                        Capsule().stroke(textColor, lineWidth: 3)
                     }
                 }
+                .foregroundStyle(filled ? buttonText : textColor)
                 .opacity(disabled ? 0.45 : 1)
         }
         .buttonStyle(.plain)
@@ -214,7 +217,7 @@ struct ReviewView: View {
             Image(systemName: icon)
                 .font(.system(size: 30, weight: .bold))
                 .frame(width: 76, height: 76)
-                .background(Circle().fill(.white.opacity(0.18)))
+                .background(Circle().fill(textColor.opacity(0.18)))
         }
         .buttonStyle(.plain)
     }
@@ -239,6 +242,7 @@ struct ReviewView: View {
                             .frame(width: 200)
                             .padding(.vertical, 24)
                             .background(Capsule().fill(primary))
+                            .foregroundStyle(buttonText)
                     }
                     .buttonStyle(.plain)
                     Button { booth.finishSession() } label: {

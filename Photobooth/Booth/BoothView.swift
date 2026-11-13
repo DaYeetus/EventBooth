@@ -75,11 +75,11 @@ struct BoothView: View {
         case .chooseMode:
             ModePickerView(event: ev)
         case let .recording(label, detail, seconds):
-            RecordingOverlay(label: label, detail: detail, seconds: seconds, color: Color(hex: ev.branding.primary)) {
+            RecordingOverlay(label: label, detail: detail, seconds: seconds, color: ev.highlightColor) {
                 booth.stopRecording()
             }
         case let .countdown(shot, total, value):
-            CountdownOverlay(shot: shot, total: total, value: value, color: Color(hex: ev.branding.primary))
+            CountdownOverlay(shot: shot, total: total, value: value, color: ev.highlightColor)
         case .flash:
             Color.white.ignoresSafeArea()   // het scherm helpt mee als extra licht
         case let .shotPreview(shot, total):
@@ -120,10 +120,10 @@ struct AttractView: View {
                 }
                 Text(s.buttonText)
                     .font(.system(size: 38, weight: .heavy, design: .rounded))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(event.buttonTextColor)
                     .padding(.horizontal, 64)
                     .padding(.vertical, 24)
-                    .background(Capsule().fill(Color(hex: event.branding.primary)))
+                    .background(Capsule().fill(event.buttonColor))
                     .shadow(color: .black.opacity(0.3), radius: 16, y: 6)
                     .scaleEffect(pulse ? 1.06 : 1)
                     .padding(.top, 20)

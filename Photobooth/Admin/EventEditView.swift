@@ -14,6 +14,13 @@ struct EventEditView: View {
     @State private var hasDate = false
     @State private var date = Date()
     @State private var multiDay = false
+    @State private var cButton = Color.pink
+    @State private var cButtonAuto = true
+    @State private var cButtonText = Color.white
+    @State private var cHighlight = Color.pink
+    @State private var cHighlightAuto = true
+    @State private var cText = Color.white
+    @State private var cBackground = Color.black
     @State private var endDate = Date()
     @State private var location = ""
     @State private var client = ""
@@ -153,6 +160,42 @@ struct EventEditView: View {
                 Text("Een logo in het midden van de QR-code op het resultaatscherm (gaat mee met het layout-sjabloon). Uitsnijden van een stuk uit een afbeelding kan op de website bij Branding. Het best: een vierkant logo als PNG. De code krijgt automatisch extra foutcorrectie, zodat hij gewoon blijft scannen. Test hem even met je telefoon.")
             }
 
+            Section {
+                Toggle("Knoppen in de hoofdkleur", isOn: $cButtonAuto)
+                if !cButtonAuto { ColorPicker("Knoppen", selection: $cButton, supportsOpacity: false) }
+                ColorPicker("Tekst op de knoppen", selection: $cButtonText, supportsOpacity: false)
+                Toggle("Aftellen in de hoofdkleur", isOn: $cHighlightAuto)
+                if !cHighlightAuto { ColorPicker("Aftellen en opname", selection: $cHighlight, supportsOpacity: false) }
+                ColorPicker("Tekst op de schermen", selection: $cText, supportsOpacity: false)
+                ColorPicker("Achtergrond resultaatscherm", selection: $cBackground, supportsOpacity: false)
+                HStack(spacing: 14) {
+                    Text("Print")
+                        .font(.headline).foregroundStyle(cButtonText)
+                        .padding(.horizontal, 22).padding(.vertical, 10)
+                        .background(Capsule().fill(cButtonAuto ? Color(hex: ev.branding.primary) : cButton))
+                    Circle().stroke(cHighlightAuto ? Color(hex: ev.branding.primary) : cHighlight, lineWidth: 5)
+                        .frame(width: 40, height: 40)
+                        .overlay(Text("3").bold().foregroundStyle(cHighlightAuto ? Color(hex: ev.branding.primary) : cHighlight))
+                    Text("Wat een plaatje!").foregroundStyle(cText)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity)
+                .background(RoundedRectangle(cornerRadius: 12).fill(cBackground))
+                Button("Kleuren opslaan") {
+                    Task {
+                        await save(["colors": [
+                            "button": cButtonAuto ? NSNull() : PreviewEditor.hex(cButton) as Any,
+                            "button_text": PreviewEditor.hex(cButtonText),
+                            "highlight": cHighlightAuto ? NSNull() : PreviewEditor.hex(cHighlight) as Any,
+                            "text": PreviewEditor.hex(cText),
+                            "background": PreviewEditor.hex(cBackground),
+                        ]], done: "Kleuren opgeslagen.")
+                    }
+                }
+            } header: { Text("Kleuren op de iPad") } footer: {
+                Text("Kleuren van de knoppen en schermen van de fotobooth. Een kleur precies uit je printlayout halen (pipet) kan op de website bij Branding.")
+            }
+
             Section("Soorten opnames") {
                 let m = ev.settings.modes ?? ModeSettings()
                 modeToggle("Foto's (printbaar)", m.photo, key: "photo")
@@ -223,6 +266,14 @@ struct EventEditView: View {
         location = ev.location ?? ""
         client = ev.clientName ?? ""
         title = ev.settings.start.title
+        let c = ev.settings.colors
+        cButtonAuto = c?.button == nil
+        cButton = Color(hex: c?.button ?? ev.branding.primary)
+        cButtonText = Color(hex: c?.buttonText ?? "#ffffff")
+        cHighlightAuto = c?.highlight == nil
+        cHighlight = Color(hex: c?.highlight ?? ev.branding.primary)
+        cText = Color(hex: c?.text ?? "#ffffff")
+        cBackground = Color(hex: c?.background ?? "#000000")
         buttonText = ev.settings.start.buttonText
         if let d = ev.eventDate, let parsed = Self.iso.date(from: d) {
             hasDate = true

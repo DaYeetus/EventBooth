@@ -10,7 +10,7 @@ struct ModePickerView: View {
 
     var body: some View {
         let modes = event.settings.enabledModes
-        let primary = Color(hex: event.branding.primary)
+        let primary = event.buttonColor
         VStack(spacing: 40) {
             Text("Wat wil je maken?")
                 .font(.system(size: 60, weight: .heavy, design: .rounded))
@@ -30,7 +30,7 @@ struct ModePickerView: View {
                                     .opacity(0.8)
                             }
                         }
-                        .foregroundStyle(.white)
+                        .foregroundStyle(event.buttonTextColor)
                         .frame(width: 260, height: 260)
                         .background(RoundedRectangle(cornerRadius: 36).fill(primary))
                         .shadow(color: .black.opacity(0.35), radius: 18, y: 8)
