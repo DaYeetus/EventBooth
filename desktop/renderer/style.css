@@ -15,7 +15,15 @@ html, body { margin: 0; height: 100%; background: #000; color: #fff; font-family
 @keyframes pulse { 50% { transform: scale(1.06); } }
 
 /* Live view */
-#shoot { background: #000; }
+#live { background: #000; }
+#shoot { background: transparent; }
+/* Live-beeld altijd aan: startscherm als balk onderin over het live-beeld */
+#idle.live-mode { background: transparent; }
+#idle.live-mode #idle-bg, #idle.live-mode #idle-video { display: none; }
+#idle.live-mode #idle-overlay { inset: auto 0 0 0; justify-content: flex-end; padding: 4vh 6vw 5vh; gap: 1vh;
+  background: linear-gradient(to top, rgba(0,0,0,.65), rgba(0,0,0,0)); }
+#idle.live-mode #idle-title { font-size: 5vh; }
+#idle.live-mode #idle-sub { font-size: 2.4vh; }
 #live-video, #live-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 #live-missing { position: absolute; inset: 0; display: grid; place-items: center; font-size: 3vh; opacity: .7; }
 #count-wrap { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; }

@@ -34,6 +34,7 @@
     if (window.Booth.isBusy() || !root.hidden) return;
     S = await window.pb.state();
     var entered = '';
+    window.Booth.pauseLive();
     root.hidden = false;
     root.innerHTML = '<div class="pin"><h1>Beheer</h1><div class="dots" id="pin-dots"></div><p class="err" id="pin-err"></p>' +
       '<div class="pad">' + [1, 2, 3, 4, 5, 6, 7, 8, 9, '×', 0, '⌫'].map(function (k) { return '<button data-k="' + k + '">' + k + '</button>'; }).join('') + '</div></div>';
@@ -71,7 +72,7 @@
   }
 
   // ------------------------------------------------------------ opbouw
-  var TABS = [['verbinding', 'Verbinding'], ['event', 'Event'], ['camera', 'Camera'], ['printer', 'Printer'], ['led', 'LED en flits'], ['overig', 'Overig']];
+  var TABS = [['verbinding', 'Verbinding'], ['event', 'Event'], ['camera', 'Camera'], ['printer', 'Printer'], ['led', 'LED en flits'], ['knop', 'Knop en geluid'], ['overig', 'Overig']];
 
   async function render() {
     S = await window.pb.state();
@@ -85,7 +86,7 @@
     $('adm-close').onclick = close;
     armQuit($('adm-quit'));
     root.querySelectorAll('.tabs button').forEach(function (b) { b.onclick = function () { tab = b.getAttribute('data-tab'); render(); }; });
-    ({ verbinding: tabConnection, event: tabEvent, camera: tabCamera, printer: tabPrinter, led: tabLed, overig: tabOther })[tab]($('adm-body'));
+    ({ verbinding: tabConnection, event: tabEvent, camera: tabCamera, printer: tabPrinter, led: tabLed, knop: tabButton, overig: tabOther })[tab]($('adm-body'));
   }
 
   // ------------------------------------------------------------ Verbinding
@@ -158,12 +159,14 @@
       '<div id="k-dcc"><label>digiCamControl-adres</label><input type="text" id="k-dccurl" value="' + esc(c.digicamUrl) + '"></div>' +
       '<div id="k-gp"><label>Pad naar gphoto2 (leeg = automatisch)</label><input type="text" id="k-gppath" value="' + esc(c.gphotoPath) + '" placeholder="/opt/homebrew/bin/gphoto2"></div>' +
       '<label>Camera gedraaid gemonteerd</label><select id="k-rot"><option value="0">Niet gedraaid</option><option value="90">90° rechtsom</option><option value="180">180°</option><option value="270">90° linksom</option></select>' +
+      '<label class="inline" style="margin-top:12px"><input type="checkbox" id="k-always"> Live-beeld altijd aan (ook op het startscherm; gasten zien zichzelf meteen, alleen foto\'s)</label>' +
       '<label class="inline" style="margin-top:12px"><input type="checkbox" id="k-orig"> Foto\'s in volle resolutie uploaden (anders verkleind tot 2400 px; sneller)</label>' +
       '<div class="row"><button class="btn" id="k-test">Verbinding testen</button><button class="btn sec" id="k-live-btn">Live-beeld tonen</button><button class="btn sec" id="k-shot">Testfoto</button></div>' +
       '<p id="k-res-text" class="hint"></p><div id="k-prev"></div></div>';
     $('k-cap').value = c.capture; $('k-live').value = c.live; $('k-rot').value = String(c.rotate || 0);
     $('k-res').value = (c.webcamWidth || 1920) + 'x' + (c.webcamHeight || 1080);
     $('k-orig').checked = !!S.settings.uploadOriginals;
+    $('k-always').checked = !!c.alwaysLive;
     function vis() {
       var cap = $('k-cap').value;
       $('k-dcc').hidden = cap !== 'digicamcontrol';
@@ -179,11 +182,11 @@
     async function saveCam() {
       var r = $('k-res').value.split('x');
       await save({ camera: { capture: $('k-cap').value, live: $('k-live').value, webcamId: $('k-dev').value, webcamWidth: +r[0], webcamHeight: +r[1],
-        digicamUrl: $('k-dccurl').value.trim(), gphotoPath: $('k-gppath').value.trim(), rotate: +$('k-rot').value }, uploadOriginals: $('k-orig').checked });
+        digicamUrl: $('k-dccurl').value.trim(), gphotoPath: $('k-gppath').value.trim(), rotate: +$('k-rot').value, alwaysLive: $('k-always').checked }, uploadOriginals: $('k-orig').checked });
       window.Booth.stopWebcam();
       vis();
     }
-    ['k-cap', 'k-live', 'k-dev', 'k-res', 'k-rot', 'k-orig'].forEach(function (id) { $(id).onchange = saveCam; });
+    ['k-cap', 'k-live', 'k-dev', 'k-res', 'k-rot', 'k-orig', 'k-always'].forEach(function (id) { $(id).onchange = saveCam; });
     ['k-dccurl', 'k-gppath'].forEach(function (id) { $(id).onchange = saveCam; });
     vis();
     // Webcams opsommen (na toestemming komen de namen erbij)
@@ -225,6 +228,88 @@
     };
   }
 
+  // ------------------------------------------------------------ Knop en geluid
+  function tabButton(body) {
+    var t = S.settings.trigger || {}, so = S.settings.sounds || {};
+    var opts = window.PBSound.list.map(function (o) { return '<option value="' + o[0] + '">' + esc(o[1]) + '</option>'; }).join('');
+    var slots = [['trigger', 'Bij het starten (knop ingedrukt / scherm aangetikt)'], ['shot', 'Bij elke foto (op het moment van de flits)'], ['result', 'Bij het resultaat (foto klaar)']];
+    body.innerHTML = '<div class="card"><h2>Startknop</h2>' +
+      '<p class="hint">Een USB-knop (bijv. de grote rode knop) doet zich voor als een toetsenbord. Koppel hier welke toets hij stuurt; daarna start die knop de foto.</p>' +
+      '<div class="row"><div style="flex:1"><strong id="t-cur"></strong></div><button class="btn" id="t-learn">Knop koppelen</button><button class="btn sec" id="t-reset">Standaard</button></div>' +
+      '<p id="t-msg" class="hint"></p></div>' +
+      '<div class="card"><h2>Geluiden</h2>' +
+      slots.map(function (x) {
+        return '<label>' + x[1] + '</label><div class="row"><select id="s-' + x[0] + '" style="flex:1">' + opts + '</select>' +
+          '<button class="btn sec" id="s-play-' + x[0] + '">▶︎ Afspelen</button></div>' +
+          '<div class="hint" id="s-file-' + x[0] + '"></div>';
+      }).join('') +
+      '<label>Volume <span id="s-volv"></span></label><input type="range" id="s-vol" min="0" max="100" step="5" style="width:100%">' +
+      '<p class="hint">Kies "Eigen geluid" om een mp3/wav/m4a van deze computer te gebruiken (wordt in de app bewaard). Zet het volume van de computer zelf ook aan.</p></div>';
+
+    function showCur() {
+      var tt = S.settings.trigger || {};
+      $('t-cur').textContent = tt.code ? 'Gekoppeld: ' + (tt.label || tt.code) : 'Standaard: Spatie of Enter';
+    }
+    showCur();
+    var learning = null;
+    $('t-learn').onclick = function () {
+      $('t-msg').innerHTML = '<span class="ok">Druk nu op de knop…</span>';
+      $('t-learn').disabled = true;
+      learning = function (e) {
+        e.preventDefault(); e.stopPropagation();
+        if (['Shift', 'Control', 'Alt', 'Meta'].indexOf(e.key) >= 0) return;   // alleen modifier: wachten
+        document.removeEventListener('keydown', learning, true);
+        learning = null;
+        var label = e.key === ' ' ? 'Spatie' : (e.key.length === 1 ? e.key.toUpperCase() : e.key) + (e.code && e.code !== e.key ? ' (' + e.code + ')' : '');
+        save({ trigger: { code: e.code || '', key: e.key, label: label } }).then(function () {
+          $('t-learn').disabled = false; showCur();
+          $('t-msg').innerHTML = '<span class="ok">Gekoppeld. Druk nog eens op de knop om te testen.</span>';
+          var test = function (ev2) {
+            if (ev2.code === e.code || ev2.key === e.key) { $('t-msg').innerHTML = '<span class="ok">✓ Knop werkt!</span>'; window.PBSound.play('trigger', S.settings); }
+          };
+          document.addEventListener('keydown', test);
+          setTimeout(function () { document.removeEventListener('keydown', test); }, 15000);
+        });
+      };
+      document.addEventListener('keydown', learning, true);
+    };
+    $('t-reset').onclick = function () { save({ trigger: { code: '', key: '', label: '' } }).then(function () { showCur(); $('t-msg').textContent = ''; }); };
+
+    $('s-vol').value = so.volume == null ? 80 : so.volume;
+    $('s-volv').textContent = $('s-vol').value + '%';
+    $('s-vol').oninput = function () { $('s-volv').textContent = $('s-vol').value + '%'; };
+    $('s-vol').onchange = function () { save({ sounds: { volume: +$('s-vol').value } }); };
+    slots.forEach(function (x) {
+      var slot = x[0], sel = $('s-' + slot);
+      sel.value = so[slot] || 'none';
+      function fileText() {
+        var ss = S.settings.sounds || {};
+        $('s-file-' + slot).textContent = sel.value === 'custom' ? ((ss.labels && ss.labels[slot]) ? 'Bestand: ' + ss.labels[slot] : 'Nog geen bestand gekozen') : '';
+      }
+      fileText();
+      sel.onchange = async function () {
+        if (sel.value === 'custom') {
+          var r = await window.pb.chooseSound(slot);
+          if (r) {
+            var files = {}, labels = {}; files[slot] = r.file; labels[slot] = r.label;
+            var patch = { sounds: { files: files, labels: labels } }; patch.sounds[slot] = 'custom';
+            await save(patch);
+          } else if (!((S.settings.sounds.files || {})[slot])) { sel.value = so[slot] || 'none'; }
+          else { var p2 = { sounds: {} }; p2.sounds[slot] = 'custom'; await save(p2); }
+        } else {
+          var p = { sounds: {} }; p.sounds[slot] = sel.value; await save(p);
+          window.PBSound.play(slot, S.settings);
+        }
+        so = S.settings.sounds;
+        fileText();
+      };
+      $('s-play-' + slot).onclick = function () {
+        var ss = Object.assign({}, S.settings.sounds); ss[slot] = sel.value;
+        window.PBSound.playKind(sel.value, ss, slot);
+      };
+    });
+  }
+
   // ------------------------------------------------------------ Printer
   async function tabPrinter(body) {
     var p = S.settings.print;
@@ -237,8 +322,22 @@
       '<div id="p-sys"><p class="hint">Stel in de printerdriver de standaard in (bijv. DNP: papier 4x6 en voor strips "2inch cut"). Tip: voeg de printer twee keer toe (één voor strips, één voor 4x6) met elk eigen standaardinstellingen.</p>' +
       '<label>Strips (2x6 / 2x2x6)</label><select id="p-sstrip"></select><label>4x6</label><select id="p-s46"></select></div>' +
       '<div class="row"><button class="btn" id="p-test-strip">Testprint strip</button><button class="btn sec" id="p-test-46">Testprint 4x6</button><button class="btn sec" id="p-cal">Verbinding controleren</button></div>' +
-      '<p id="p-res" class="hint"></p></div>';
+      '<p id="p-res" class="hint"></p></div>' +
+      '<div class="card"><h2>Printer delen met iPads</h2>' +
+      '<p class="hint">Maakt de printer(s) hierboven bereikbaar voor iPads op hetzelfde wifi (photobooth of deelstation), bijvoorbeeld de DNP die met de kabel aan deze laptop zit. ' +
+      'Op de iPad: Beheer › Printers › <strong>Printer van DSLR-laptop</strong> (of het gewone AirPrint-venster).</p>' +
+      '<label class="inline"><input type="checkbox" id="p-share"> Printer delen op het netwerk</label>' +
+      '<label>Naam op de iPad</label><input type="text" id="p-share-name" value="' + esc((p.share || {}).name || '') + '" placeholder="Photobooth (naam van deze computer)">' +
+      '<p id="p-share-status" class="hint"></p>' +
+      '<p class="hint">Windows: sta bij de vraag van de firewall <strong>privénetwerken</strong> toe. Mac: klik op <strong>Sta toe</strong> bij inkomende verbindingen.</p></div>';
     $('p-mode').value = p.mode;
+    $('p-share').checked = !!(p.share || {}).enabled;
+    async function shareStatus() { await new Promise(function (r) { setTimeout(r, 400); }); $('p-share-status').textContent = await window.pb.shareStatus(); }
+    $('p-share').onchange = $('p-share-name').onchange = async function () {
+      await save({ print: { share: { enabled: $('p-share').checked, name: $('p-share-name').value.trim() } } });
+      shareStatus();
+    };
+    shareStatus();
     function vis() { $('p-net').hidden = $('p-mode').value !== 'network'; $('p-sys').hidden = $('p-mode').value !== 'system'; }
     vis();
     var printers = await window.pb.systemPrinters();

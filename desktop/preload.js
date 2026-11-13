@@ -25,6 +25,8 @@ contextBridge.exposeInMainWorld('pb', {
   cleanup: () => ipcRenderer.invoke('cleanup:run'),
   newToken: () => ipcRenderer.invoke('token:new'),
   quit: () => ipcRenderer.invoke('app:quit'),
+  shareStatus: () => ipcRenderer.invoke('share:status'),
+  chooseSound: (slot) => ipcRenderer.invoke('sound:choose', slot),
   chooseBluetooth: (id) => ipcRenderer.invoke('bt:choose', id),
   on: (ch, fn) => {
     const ok = ['event:changed', 'uploads:status', 'bt:devices', 'print:late-error'];

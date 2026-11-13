@@ -85,6 +85,7 @@ function discover(ms = 3500) {
     const found = new Map();
     const b = getBonjour();
     const browsers = ['ipp', 'ipps'].map((type) => b.find({ type }, (s) => {
+      if (s.txt && s.txt.pbshare === '1') return;   // onze eigen gedeelde printer niet tonen
       const rp = (s.txt && s.txt.rp) || 'ipp/print';
       const tls = type === 'ipps';
       const key = s.name + '|' + rp;
@@ -211,4 +212,4 @@ async function printSystem(BrowserWindow, jpeg, deviceName, landscape) {
   });
 }
 
-module.exports = { NetworkPrinter, discover, printSystem };
+module.exports = { NetworkPrinter, discover, printSystem, getBonjour };

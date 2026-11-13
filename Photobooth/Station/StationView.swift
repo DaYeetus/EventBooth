@@ -210,6 +210,7 @@ struct StationDetailView: View {
     @State private var status: String?
     @State private var printing = false
     @State private var idle = Date()
+    @State private var image: UIImage?
 
     private var canPrint: Bool {
         guard info.station.print, info.printEnabled, session.printable else { return false }
@@ -220,57 +221,19 @@ struct StationDetailView: View {
 
     var body: some View {
         ZStack {
-            event.screenBackground.opacity(0.96).ignoresSafeArea()
+            event.screenBackground.opacity(0.97).ignoresSafeArea()
                 .onTapGesture { close() }
             GeometryReader { geo in
-                let landscape = geo.size.width > geo.size.height
-                let layout = landscape ? AnyLayout(HStackLayout(spacing: 40)) : AnyLayout(VStackLayout(spacing: 24))
-                layout {
-                    AsyncImage(url: URL(string: session.image)) { img in
-                        img.resizable().scaledToFit()
-                    } placeholder: { ProgressView().tint(.white).frame(width: 200, height: 300) }
-                    .shadow(color: .black.opacity(0.5), radius: 24, y: 10)
-                    .frame(maxWidth: landscape ? geo.size.width * 0.55 : .infinity,
-                           maxHeight: landscape ? geo.size.height * 0.92 : geo.size.height * 0.55)
-
-                    VStack(spacing: 22) {
-                        if info.station.qr, let qr = QRCode.image(for: session.shareUrl, logo: store.image(asset: event.qrLogoAsset),
-                                                                 logoFraction: event.qrLogoFraction) {
-                            VStack(spacing: 10) {
-                                Image(uiImage: qr).interpolation(.none).resizable()
-                                    .frame(width: 240, height: 240).padding(14)
-                                    .background(RoundedRectangle(cornerRadius: 18).fill(.white))
-                                Text("Scan met je telefoon").font(.system(size: 22, weight: .bold, design: .rounded))
-                            }
-                        }
-                        if canPrint {
-                            Button { Task { await doPrint() } } label: {
-                                Label(printing ? "Bezig…" : "Print", systemImage: "printer.fill")
-                                    .font(.system(size: 30, weight: .heavy, design: .rounded))
-                                    .foregroundStyle(event.buttonTextColor)
-                                    .frame(minWidth: 220).padding(.vertical, 22)
-                                    .background(Capsule().fill(event.buttonColor))
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(printing)
-                        } else if info.station.print && session.printable && info.printEnabled {
-                            Text("Deze foto is al het maximale aantal keer geprint.").font(.system(size: 18)).opacity(0.75)
-                        }
-                        if let status { Text(status).font(.system(size: 20, weight: .medium)).multilineTextAlignment(.center) }
-                        Button { close() } label: {
-                            Text("Terug").font(.system(size: 22, weight: .bold, design: .rounded))
-                                .padding(.horizontal, 36).padding(.vertical, 12)
-                                .background(Capsule().stroke(event.screenTextColor, lineWidth: 2))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .foregroundStyle(event.screenTextColor)
+                if geo.size.width > geo.size.height {
+                    landscape(geo)
+                } else {
+                    portrait(geo)
                 }
-                .frame(width: geo.size.width, height: geo.size.height)
             }
-            .padding(30)
         }
+        .foregroundStyle(event.screenTextColor)
         .simultaneousGesture(TapGesture().onEnded { idle = Date() })
+        .task(id: session.id) { await loadImage() }
         .task {
             // Na 45 s niets doen terug naar het overzicht
             while !Task.isCancelled {
@@ -280,6 +243,144 @@ struct StationDetailView: View {
         }
     }
 
+    // MARK: Liggend (zoals het was)
+
+    private func landscape(_ geo: GeometryProxy) -> some View {
+        HStack(spacing: 40) {
+            photo
+                .frame(maxWidth: geo.size.width * 0.55, maxHeight: geo.size.height * 0.92)
+            side(compact: false, qrSize: 240)
+        }
+        .padding(30)
+        .frame(width: geo.size.width, height: geo.size.height)
+    }
+
+    // MARK: Staand: zelfde opbouw als het resultaatscherm
+
+    /// Foto in het midden over de volle hoogte, links en rechts evenveel ruimte; rechts QR en knoppen.
+    /// Is de foto breed (4x6), dan de foto zo groot mogelijk met de knoppen eronder.
+    @ViewBuilder
+    private func portrait(_ geo: GeometryProxy) -> some View {
+        let pad: CGFloat = 16
+        let W = geo.size.width - 2 * pad, H = geo.size.height - 2 * pad
+        let aspect = image.map { $0.size.width / max(1, $0.size.height) } ?? (event.layout.format == "2x6" ? 1.0 / 3.0 : 0.67)
+        let minSide: CGFloat = 240, gap: CGFloat = 20
+        let photoW = min(H * aspect, W - 2 * (minSide + gap))
+        let sideW = (W - photoW) / 2 - gap
+        if photoW >= W * 0.3 {
+            HStack(spacing: gap) {
+                Color.clear.frame(width: sideW)
+                photo
+                    .frame(width: photoW, height: min(H, photoW / max(aspect, 0.01)))
+                side(compact: sideW < 360, qrSize: sideW < 360 ? 190 : 250)
+                    .frame(width: sideW)
+            }
+            .padding(pad)
+            .frame(width: geo.size.width, height: geo.size.height)
+        } else {
+            VStack(spacing: 14) {
+                HStack(spacing: 20) {
+                    photo
+                    if let qr = qrImage {
+                        qrCard(qr, size: min(240, W * 0.28))
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: H * 0.8)
+                buttons(compact: true, horizontal: true)
+            }
+            .padding(pad)
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+    }
+
+    // MARK: Onderdelen
+
+    @ViewBuilder
+    private var photo: some View {
+        if let image {
+            Image(uiImage: image).resizable()
+                .aspectRatio(image.size.width / max(1, image.size.height), contentMode: .fit)
+                .shadow(color: .black.opacity(0.5), radius: 24, y: 10)
+        } else {
+            ProgressView().tint(event.screenTextColor).frame(width: 200, height: 300)
+        }
+    }
+
+    private var qrImage: UIImage? {
+        guard info.station.qr else { return nil }
+        return QRCode.image(for: session.shareUrl, logo: store.image(asset: event.qrLogoAsset), logoFraction: event.qrLogoFraction)
+    }
+
+    private func qrCard(_ qr: UIImage, size: CGFloat) -> some View {
+        VStack(spacing: 12) {
+            Image(uiImage: qr).interpolation(.none).resizable()
+                .frame(width: size, height: size).padding(14)
+                .background(RoundedRectangle(cornerRadius: 18).fill(.white))
+            Text("Scan met je telefoon\nvoor je foto")
+                .font(.system(size: 22, weight: .bold, design: .rounded))
+                .multilineTextAlignment(.center)
+        }
+    }
+
+    /// Zijkolom: titel, QR, knoppen
+    private func side(compact: Bool, qrSize: CGFloat) -> some View {
+        VStack(spacing: compact ? 16 : 24) {
+            Text("Jouw foto")
+                .font(.system(size: compact ? 38 : 50, weight: .heavy, design: .rounded))
+                .multilineTextAlignment(.center)
+                .minimumScaleFactor(0.6)
+            if let qr = qrImage { qrCard(qr, size: qrSize) }
+            buttons(compact: compact, horizontal: false)
+        }
+    }
+
+    private func buttons(compact: Bool, horizontal: Bool) -> some View {
+        VStack(spacing: 16) {
+            (horizontal ? AnyLayout(HStackLayout(spacing: 20)) : AnyLayout(VStackLayout(spacing: 16))) {
+                if canPrint {
+                    bigButton(title: printing ? "Printen…" : "Print", icon: "printer.fill", filled: true, disabled: printing) {
+                        Task { await doPrint() }
+                    }
+                }
+                bigButton(title: "Terug", icon: "chevron.backward", filled: false, disabled: false) { close() }
+            }
+            if !canPrint && info.station.print && session.printable && info.printEnabled {
+                Text("Deze foto is al het maximale aantal keer geprint.")
+                    .font(.system(size: 18)).opacity(0.75).multilineTextAlignment(.center)
+            }
+            if let status {
+                Text(status).font(.system(size: 22, weight: .semibold, design: .rounded))
+                    .opacity(0.85).multilineTextAlignment(.center)
+            }
+            if event.layout.format == "2x6" && canPrint && !printing {
+                Text("Per print krijg je 2 strips").font(.system(size: 18)).opacity(0.6)
+            }
+        }
+    }
+
+    private func bigButton(title: String, icon: String, filled: Bool, disabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .font(.system(size: 30, weight: .heavy, design: .rounded))
+                .frame(minWidth: 190)
+                .padding(.vertical, 24)
+                .padding(.horizontal, 20)
+                .background {
+                    if filled { Capsule().fill(event.buttonColor) } else { Capsule().stroke(event.screenTextColor, lineWidth: 3) }
+                }
+                .foregroundStyle(filled ? event.buttonTextColor : event.screenTextColor)
+                .opacity(disabled ? 0.45 : 1)
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+    }
+
+    private func loadImage() async {
+        image = nil
+        guard let url = URL(string: session.image) else { return }
+        if let r = try? await URLSession.shared.data(from: url), let img = UIImage(data: r.0) { image = img }
+    }
+
     private func doPrint() async {
         guard let url = URL(string: session.image), let api = APIClient(settings: settings) else { return }
         printing = true
@@ -287,8 +388,12 @@ struct StationDetailView: View {
         defer { printing = false }
         status = "Wordt geprint…"
         do {
-            let (data, _) = try await URLSession.shared.data(from: url)
-            guard let design = UIImage(data: data) else { throw APIError(message: "Foto kon niet geladen worden") }
+            var loaded = image
+            if loaded == nil {
+                let (data, _) = try await URLSession.shared.data(from: url)
+                loaded = UIImage(data: data)
+            }
+            guard let design = loaded else { throw APIError(message: "Foto kon niet geladen worden") }
             let renderer = StripRenderer(layout: event.layout, background: nil, overlay: nil, fontNames: [:],
                                          eventName: event.name, eventDate: event.eventDate)
             let sheet = renderer.printSheet(design: design)

@@ -9,6 +9,7 @@ struct PrinterSettingsView: View {
     @EnvironmentObject var settings: AppSettings
     @State private var busy = false
     @State private var message: String?
+    @State private var sharedFor: PrinterProfile?
 
     var body: some View {
         Form {
@@ -24,6 +25,7 @@ struct PrinterSettingsView: View {
                             printer.pickPrinter(profile, from: v, rect: CGRect(x: v.bounds.midX, y: v.bounds.midY, width: 1, height: 1))
                         }
                     }
+                    Button("Printer van DSLR-laptop…") { sharedFor = profile }
                     if printer.printerName(profile) != nil {
                         Button("Testprint") { Task { await testPrint(profile) } }.disabled(busy)
                         Button("Testprint met printvenster") { testPrintDialog(profile) }.disabled(busy)
@@ -47,10 +49,16 @@ struct PrinterSettingsView: View {
                     Button("Printteller van dit event op 0 zetten", role: .destructive) { settings.resetPrints(event: ev.id) }
                 }
             } footer: {
-                Text("De WCM Plus AirPrint-server toont de DNP DS620 als AirPrint-printer. Maak op de server een wachtrij met 4x6 + 2-inch snijden voor strips, en een wachtrij zonder snijden voor 4x6 foto's, en kies die hier.")
+                Text("De printers gelden alleen voor deze iPad: elke iPad (photobooth of deelstation) kan zo een eigen printer hebben. De WCM Plus AirPrint-server toont de DNP DS620 als AirPrint-printer. Maak op de server een wachtrij met 4x6 + 2-inch snijden voor strips, en een wachtrij zonder snijden voor 4x6 foto's, en kies die hier.")
             }
         }
         .navigationTitle("Printers")
+        .sheet(item: $sharedFor) { profile in
+            SharedPrinterPicker(profile: profile) { p in
+                printer.useShared(profile, url: p.url, name: p.name)
+                message = "\(p.name) gekozen voor \(profile.title). Maak even een testprint."
+            }
+        }
         .onAppear { printer.requestLocalNetworkAccess() }
     }
 

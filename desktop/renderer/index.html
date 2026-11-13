@@ -7,6 +7,13 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <!-- Live-beeld (tijdens het fotograferen, en op het startscherm als "live-beeld altijd aan" aan staat) -->
+  <section id="live" class="screen" hidden>
+    <video id="live-video" muted playsinline></video>
+    <img id="live-img" alt="" hidden>
+    <div id="live-missing" hidden>Geen live-beeld van de camera</div>
+  </section>
+
   <!-- Startscherm -->
   <section id="idle" class="screen">
     <div id="idle-bg"></div>
@@ -25,9 +32,6 @@
 
   <!-- Live view + aftellen -->
   <section id="shoot" class="screen" hidden>
-    <video id="live-video" muted playsinline></video>
-    <img id="live-img" alt="" hidden>
-    <div id="live-missing" hidden>Geen live-beeld van de camera</div>
     <div id="count-wrap">
       <div id="count-shot"></div>
       <div id="count-ring"><span id="count-num"></span></div>
@@ -76,6 +80,7 @@
   <script src="vendor/layout-render.js"></script>
   <script src="vendor/qrcode.js"></script>
   <script src="led.js"></script>
+  <script src="sounds.js"></script>
   <script src="booth.js"></script>
   <script src="admin.js"></script>
 </body>

@@ -22,6 +22,13 @@ Beheer openen: houd linksboven (of rechtsboven) **1,5 seconde** ingedrukt of tik
 4. **Printer:** *Netwerk* (WCM Plus, zelfde snelle methode als de iPad) of *printer van deze computer* (DNP met USB).
 5. **LED en flits:** flitser van de camera, of de LED-ring (Bluetooth, SP105E/SP107E).
 
+6. **Knop en geluid:** koppel de USB-startknop (bijv. de grote rode knop): *Knop koppelen* en druk op de knop. Kies geluiden bij het starten,
+   bij elke foto en bij het resultaat (ingebouwd of een eigen mp3/wav).
+7. **Live-beeld altijd aan** (Camera): gasten zien zichzelf al op het startscherm; met de knop start meteen het aftellen. Alleen foto's.
+8. **Printer delen met iPads** (Printer): zet aan en de printer van deze laptop (bijv. DNP met USB) is bereikbaar voor iPads op hetzelfde wifi.
+   Op de iPad: Beheer › Printers › *Printer van DSLR-laptop…*. Windows: sta in de firewall-melding **privénetwerken** toe
+   (en zet het wifi-netwerk op Privé). De laptop moet aan blijven en de DSLR-app open.
+
 Afsluiten: knop **⏻ Afsluiten** rechtsboven in het beheer (2× klikken), of **Ctrl+Shift+Q** (Mac: **Cmd+Shift+Q**). Een draadloze knop/buzzer die als Spatie of Enter werkt, start ook een sessie.
 
 ## Bekend in deze eerste versie

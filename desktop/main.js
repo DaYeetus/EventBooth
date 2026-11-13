@@ -1,6 +1,6 @@
 'use strict';
 /* Photobooth DSLR – hoofdproces (Electron). Windows en Mac. */
-const { app, BrowserWindow, ipcMain, protocol, net, session, globalShortcut } = require('electron');
+const { app, BrowserWindow, ipcMain, protocol, net, session, globalShortcut, nativeImage, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
@@ -9,7 +9,8 @@ const { Store } = require('./src/store');
 const { API } = require('./src/api');
 const { EventSync } = require('./src/sync');
 const { UploadQueue } = require('./src/uploads');
-const { NetworkPrinter, discover, printSystem } = require('./src/printing');
+const { NetworkPrinter, discover, printSystem, getBonjour } = require('./src/printing');
+const { PrintShare } = require('./src/printshare');
 const { CameraHub } = require('./src/camera');
 
 protocol.registerSchemesAsPrivileged([
@@ -21,7 +22,7 @@ if (process.env.PB_DATA) app.setPath('userData', process.env.PB_DATA);
 if (process.env.PB_FAKECAM) { app.commandLine.appendSwitch('use-fake-device-for-media-stream'); app.commandLine.appendSwitch('use-fake-ui-for-media-stream'); }
 
 let win = null;
-let store, api, sync, uploads, printer, camera;
+let store, api, sync, uploads, printer, camera, share;
 const DATA = () => app.getPath('userData');
 
 // ---------------------------------------------------------------- log
@@ -85,6 +86,23 @@ function stateForRenderer() {
   };
 }
 
+/** Eén printopdracht (van het scherm of van een iPad via printer delen) naar de gekozen printer */
+async function printJPEG(profile, buf, copies, landscape, jobName) {
+  const s = store.get().print;
+  const t0 = Date.now();
+  log('print', 'start: ' + copies + '× ' + profile + ' via ' + (s.mode === 'network' ? 'netwerk' : 'systeemprinter'));
+  if (s.mode === 'network') {
+    const url = s.network[profile];
+    if (!url) throw new Error('Geen netwerkprinter gekozen voor ' + profile);
+    await printer.print(url, null, buf, jobName, copies, (err) => send('print:late-error', err.message));
+  } else {
+    const name = s.system[profile];
+    if (!name) throw new Error('Geen printer gekozen voor ' + profile);
+    for (let i = 0; i < copies; i++) await printSystem(BrowserWindow, buf, name, landscape);
+    log('print', 'naar ' + name + ' gestuurd in ' + (Date.now() - t0) + ' ms');
+  }
+}
+
 function send(ch, data) { if (win && !win.isDestroyed()) win.webContents.send(ch, data); }
 
 // ---------------------------------------------------------------- IPC
@@ -94,6 +112,7 @@ function setupIPC() {
     const before = store.get().kiosk;
     const s = store.set(patch);
     if (win && patch && 'kiosk' in patch && patch.kiosk !== before) { win.setKiosk(!!s.kiosk); win.setFullScreen(!!s.kiosk); }
+    if (patch && patch.print && share) share.apply().catch(err => log('delen', err.message));
     return s;
   });
   ipcMain.handle('api:ping', async () => { try { await api.ping(); return { ok: true }; } catch (e) { return { ok: false, error: e.message }; } });
@@ -123,26 +142,26 @@ function setupIPC() {
   });
 
   ipcMain.handle('print', async (e, { jpeg, profile, copies, landscape, jobName }) => {
-    const s = store.get().print;
-    const buf = Buffer.from(jpeg);
-    const t0 = Date.now();
-    log('print', 'start: ' + copies + '× ' + profile + ' via ' + (s.mode === 'network' ? 'netwerk' : 'systeemprinter'));
     try {
-      if (s.mode === 'network') {
-        const url = s.network[profile];
-        if (!url) throw new Error('Geen netwerkprinter gekozen voor ' + profile);
-        await printer.print(url, null, buf, jobName, copies, (err) => send('print:late-error', err.message));
-      } else {
-        const name = s.system[profile];
-        if (!name) throw new Error('Geen printer gekozen voor ' + profile);
-        for (let i = 0; i < copies; i++) await printSystem(BrowserWindow, buf, name, landscape);
-        log('print', 'naar ' + name + ' gestuurd in ' + (Date.now() - t0) + ' ms');
-      }
+      await printJPEG(profile, Buffer.from(jpeg), copies, landscape, jobName);
       return { ok: true };
     } catch (err) {
       log('print', 'MISLUKT: ' + err.message);
       return { ok: false, error: err.message };
     }
+  });
+  ipcMain.handle('share:status', () => share.status);
+  ipcMain.handle('sound:choose', async (e, slot) => {
+    const r = await dialog.showOpenDialog(win, { title: 'Geluid kiezen', properties: ['openFile'],
+      filters: [{ name: 'Geluid', extensions: ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac'] }] });
+    if (r.canceled || !r.filePaths[0]) return null;
+    const src = r.filePaths[0];
+    const dir = path.join(DATA(), 'geluiden');
+    fs.mkdirSync(dir, { recursive: true });
+    const name = slot.replace(/[^a-z]/g, '') + '-' + Date.now() + path.extname(src).toLowerCase();
+    fs.copyFileSync(src, path.join(dir, name));
+    log('geluid', slot + ': ' + path.basename(src));
+    return { file: 'geluiden/' + name, label: path.basename(src) };
   });
   ipcMain.handle('printers:discover', async () => discover(3500));
   ipcMain.handle('printers:system', async () => (await win.webContents.getPrintersAsync()).map(p => ({ name: p.name, displayName: p.displayName || p.name, isDefault: p.isDefault })));
@@ -178,6 +197,14 @@ app.whenReady().then(async () => {
   uploads = new UploadQueue(DATA(), api, log);
   printer = new NetworkPrinter(store, log);
   camera = new CameraHub(store, log);
+  share = new PrintShare({
+    store, log, bonjour: getBonjour,
+    printJPEG: (profile, jpg, copies, jobName) => {
+      const size = nativeImage.createFromBuffer(jpg).getSize();
+      return printJPEG(profile, jpg, copies, size.width > size.height, 'iPad: ' + jobName);
+    },
+    toJPEG: (p) => nativeImage.createFromBitmap(p.bgra, { width: p.width, height: p.height }).toJPEG(93)
+  });
   log('app', 'gestart (versie ' + app.getVersion() + ', ' + process.platform + ')');
 
   // pbapp://app/...          -> bestanden van de app
@@ -208,6 +235,7 @@ app.whenReady().then(async () => {
   if (id && api.configured) sync.sync(id).catch(e => log('sync', e.message));
   sync.startAutoRefresh();
   printer.startKeepWarm();
+  share.apply().catch(e => log('delen', e.message));
   uploads.kick();
   setInterval(() => uploads.kick(), 60000);
   setTimeout(() => uploads.cleanup().then(t => log('opruimen', t)), 60000);
@@ -219,4 +247,4 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', () => app.quit());
-app.on('will-quit', () => globalShortcut.unregisterAll());
+app.on('will-quit', () => { globalShortcut.unregisterAll(); if (share) share.stop(); });

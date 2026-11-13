@@ -151,6 +151,16 @@ final class PrintService: NSObject, ObservableObject {
         }
     }
 
+    /// Gedeelde printer van de DSLR-app kiezen (zonder het AirPrint-venster van iOS)
+    func useShared(_ profile: PrinterProfile, url: String, name: String) {
+        settings.printerURLs[profile.rawValue] = url
+        settings.printerNames[profile.rawValue] = name
+        cache[url] = nil
+        targets[url] = nil
+        UserDefaults.standard.removeObject(forKey: "ippPinned_" + url)
+        Task { await self.warmUp() }
+    }
+
     func forgetPrinter(_ profile: PrinterProfile) {
         settings.printerURLs[profile.rawValue] = nil
         settings.printerNames[profile.rawValue] = nil

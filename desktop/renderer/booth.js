@@ -10,13 +10,17 @@
   var shooting = false;    // aftellen/foto's maken (dan geen beheer openen)
   var webcamStream = null;
   var session = null;
+  var liveOn = false;      // live-beeld loopt
 
   function ev() { return S && S.event && S.event.config; }
   function set() { return ev() && ev().settings; }
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function alwaysLive() { return !!(S && S.settings.camera.alwaysLive && ev()); }
   function show(id) {
     ['idle', 'shoot', 'busy', 'result', 'message'].forEach(function (s) { $(s).hidden = s !== id; });
+    $('live').hidden = !(id === 'shoot' || (id === 'idle' && alwaysLive()));
   }
+  function sound(slot) { if (window.PBSound) window.PBSound.play(slot, S.settings); }
   function log(t) { window.pb.log('booth', t); }
 
   // ------------------------------------------------------------ event toepassen
@@ -24,6 +28,7 @@
     var e = ev();
     $('idle-noevent').hidden = !!e;
     $('idle-overlay').hidden = !e;
+    $('idle').classList.toggle('live-mode', alwaysLive());
     if (!e) { $('idle-bg').style.background = '#111'; $('idle-video').hidden = true; return; }
     var s = e.settings, c = s.colors || {}, b = e.branding;
     var root = document.documentElement.style;
@@ -60,7 +65,13 @@
     session = null;
     show('idle');
     var vid = $('idle-video');
-    if (!vid.hidden) vid.play().catch(function () {});
+    if (alwaysLive()) {
+      vid.pause();
+      if (!liveOn) startLive().catch(function (e) { log('live-beeld: ' + e.message); });
+    } else {
+      if (liveOn) stopLive().catch(function () {});
+      if (!vid.hidden) vid.play().catch(function () {});
+    }
     if (ev() && S.settings.led.enabled) window.PBLED.idle(set().led);
   }
 
@@ -82,6 +93,7 @@
   }
 
   async function startLive() {
+    liveOn = true;
     var c = S.settings.camera;
     var useWebcam = c.capture === 'webcam' || c.live === 'webcam';
     var v = $('live-video'), img = $('live-img');
@@ -103,6 +115,7 @@
   }
 
   async function stopLive() {
+    liveOn = false;
     $('live-img').removeAttribute('src');
     var c = S.settings.camera;
     if (c.capture !== 'webcam' && c.live !== 'webcam') await window.pb.stopLive();
@@ -173,6 +186,7 @@
     var useLed = S.settings.flash === 'led' && S.settings.led.enabled;
     var led = set().led;
     if (useLed) { window.PBLED.flash(led); await sleep(120); }
+    sound('shot');
     $('flash').classList.add('on');
     var t0 = performance.now();
     try {
@@ -190,7 +204,9 @@
   async function startSession() {
     if (busy || !ev() || !$('admin').hidden) return;
     busy = true;
+    shooting = true;
     window.pb.setBusy(true);
+    sound('trigger');
     var e = ev();
     var total = Math.max(1, e.shots || 1);
     session = { token: await window.pb.newToken(), takenAt: new Date().toISOString(), photos: [], originals: [], printed: 0 };
@@ -202,7 +218,7 @@
       }
       show('shoot');
       $('shot-preview').hidden = true;
-      await startLive();
+      if (!liveOn) await startLive();
       for (var n = 1; n <= total; n++) {
         await countdown(n, total);
         var shot = await flashAndCapture(n);
@@ -215,7 +231,7 @@
         await sleep(Math.max(800, (set().capture.between || 2) * 1000 * (n < total ? 1 : 0.6)));
         $('shot-preview').hidden = true;
       }
-      await stopLive();
+      if (!alwaysLive()) await stopLive();
       shooting = false;
       show('busy');
       $('busy-text').textContent = 'Je foto wordt gemaakt…';
@@ -224,7 +240,7 @@
     } catch (err) {
       shooting = false;
       log('MISLUKT: ' + err.message);
-      await stopLive().catch(function () {});
+      if (!alwaysLive()) await stopLive().catch(function () {});
       $('message-text').textContent = 'Oeps, de camera deed het even niet. Probeer het nog eens!';
       show('message');
       await sleep(3500);
@@ -298,6 +314,7 @@
       })(i);
     }
     show('result');
+    sound('result');
     if (shareOn && !canPrint) toggleQR(true);
     if (S.settings.led.enabled) window.PBLED.idle(e.settings.led);
     armPresence();
@@ -398,8 +415,13 @@
   $('presence-no').addEventListener('click', function (e) { e.stopPropagation(); finish(); });
   $('result').addEventListener('pointerdown', function () { if ($('presence').hidden) armPresence(); });
   document.addEventListener('keydown', function (e) {
-    // Spatie/Enter = start (handig met een buzzer of draadloze knop)
-    if ((e.key === ' ' || e.key === 'Enter') && !$('idle').hidden && $('admin').hidden) { e.preventDefault(); startSession(); }
+    // Startknop: de gekoppelde toets (USB-knop/buzzer), of standaard Spatie/Enter
+    if (e.repeat || !$('admin').hidden) return;
+    var t = (S && S.settings.trigger) || {};
+    var hit = t.code ? (e.code === t.code || (!!t.key && e.key === t.key)) : (e.key === ' ' || e.key === 'Enter');
+    if (!hit) return;
+    e.preventDefault();
+    if (!$('idle').hidden) startSession();
   });
 
   window.pb.on('event:changed', function (s) { S = s; if (!busy) applyEvent(); });
@@ -409,7 +431,8 @@
   window.Booth = {
     reload: async function () { S = await window.pb.state(); applyEvent(); if (!busy) enterIdle(); },
     state: function () { return S; },
-    stopWebcam: function () { if (webcamStream) { webcamStream.getTracks().forEach(function (t) { t.stop(); }); webcamStream = null; } },
+    stopWebcam: function () { liveOn = false; if (webcamStream) { webcamStream.getTracks().forEach(function (t) { t.stop(); }); webcamStream = null; } },
+    pauseLive: function () { if (liveOn) stopLive().catch(function () {}); $('live').hidden = true; },
     isBusy: function () { return shooting; }
   };
 

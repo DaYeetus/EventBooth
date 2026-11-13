@@ -17,7 +17,8 @@ const DEFAULTS = {
     webcamHeight: 1080,
     digicamUrl: 'http://127.0.0.1:5513',
     gphotoPath: '',           // leeg = automatisch zoeken
-    rotate: 0                 // 0 | 90 | 180 | 270 (camera gedraaid gemonteerd)
+    rotate: 0,                // 0 | 90 | 180 | 270 (camera gedraaid gemonteerd)
+    alwaysLive: false         // live-beeld ook op het startscherm (altijd aan); alleen foto's
   },
   flash: 'camera',            // camera (flitser van de camera) | led (LED-ring) | none
   print: {
@@ -25,10 +26,17 @@ const DEFAULTS = {
     network: { strip: '', '4x6': '' },
     networkNames: { strip: '', '4x6': '' },
     system: { strip: '', '4x6': '' },
-    pinned: {}
+    pinned: {},
+    share: { enabled: false, name: '', port: 8632 }   // printer delen met iPads op hetzelfde wifi
   },
   led: { enabled: false, type: 'sp107e', deviceId: '', deviceName: '' },
   printCounts: {},
+  trigger: { code: '', label: '' },   // toets van de (USB-)startknop; leeg = Spatie of Enter
+  sounds: {                           // geluiden: none | ingebouwd (ding, gong, ...) | custom
+    volume: 80,
+    trigger: 'none', shot: 'none', result: 'none',
+    files: { trigger: '', shot: '', result: '' }, labels: { trigger: '', shot: '', result: '' }
+  },
   uploadOriginals: false      // volle DSLR-resolutie uploaden (anders verkleind tot 2400 px)
 };
 

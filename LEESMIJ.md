@@ -181,4 +181,6 @@ Elke iPad met iPadOS 17 of nieuwer (iPad 6e generatie / 2018 en nieuwer, alle Ai
 2. Beheer › **Gebruik van deze iPad** › **Deelstation**. Camera en LED-ring gaan dan uit.
 3. Gasten zien alle foto's van het event (nieuwste bovenaan, elke 5 seconden bijgewerkt), tikken hun foto aan en kunnen hem downloaden via de QR-code en/of printen.
 4. Wat er mag stel je per event in op de website: event › **Delen** › **Deelstation**: QR aan/uit, printen aan/uit, aantal exemplaren per keer en maximaal aantal prints per foto. Het maximum aantal prints van het event telt mee.
-5. Printer: kies in het beheer van het deelstation dezelfde printer (Printers), net als bij de photobooth.
+5. Printer: elke iPad heeft zijn eigen printerkeuze (Beheer › Printers). Dat kan de WCM Plus zijn, of de printer die met een kabel aan de
+   DSLR-laptop zit: *Printer van DSLR-laptop…* (zet in de DSLR-app bij Printer "Printer delen met iPads" aan).
+6. Staand toont het deelstation een foto net als het resultaatscherm: foto in het midden, QR-code en knoppen rechts.
