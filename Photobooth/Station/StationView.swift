@@ -263,7 +263,8 @@ struct StationDetailView: View {
     private func portrait(_ geo: GeometryProxy) -> some View {
         let pad: CGFloat = 16
         let W = geo.size.width - 2 * pad, H = geo.size.height - 2 * pad
-        let aspect = image.map { $0.size.width / max(1, $0.size.height) } ?? (event.layout.format == "2x6" ? 1.0 / 3.0 : 0.67)
+        let fallback: CGFloat = CGFloat(event.layout.width) / CGFloat(max(1, event.layout.height))
+        let aspect: CGFloat = image.map { img -> CGFloat in img.size.width / max(1, img.size.height) } ?? fallback
         let minSide: CGFloat = 240, gap: CGFloat = 20
         let photoW = min(H * aspect, W - 2 * (minSide + gap))
         let sideW = (W - photoW) / 2 - gap
