@@ -69,6 +69,19 @@ struct RootView: View {
             .onChange(of: store.current) { _, _ in
                 if !settings.isStation && !booth.isBusy { booth.enterIdle() }
             }
+            .onChange(of: settings.isDemo) { _, demo in
+                // Code geweigerd/verwijderd: demostand. Code (weer) goed: het gekozen event terug.
+                if demo {
+                    PrintLog.shared.add("code", "demostand: " + (settings.codeMessage.isEmpty ? "geen code" : settings.codeMessage))
+                    store.activateDemo()
+                } else if let id = settings.selectedEventId {
+                    PrintLog.shared.add("code", "code geaccepteerd")
+                    if !store.loadCached(id: id) { Task { await store.sync(id: id, settings: settings) } }
+                } else {
+                    store.activateDemo()   // nog geen event gekozen: tot dan de demo
+                }
+                if !settings.isStation { booth.enterIdle() }
+            }
             .onChange(of: settings.deviceMode) { _, mode in
                 // Camera en LED alleen in photobooth-stand
                 if mode == "station" { camera.stop(); led.enabled = false }
@@ -97,7 +110,14 @@ struct RootView: View {
         led.onTypeChange = { t in settings.ledType = t.rawValue }
         led.restore(pairedId: settings.ledPeripheralId, type: LEDControllerType(rawValue: settings.ledType) ?? .sp105e)
 
-        if let id = settings.selectedEventId {
+        settings.watchCodeStatus()
+        if settings.isDemo {
+            store.activateDemo()                // zonder (geldige) code: demo
+            if !settings.isStation { booth.enterIdle() }
+            if !settings.normalizedKey.isEmpty, let api = APIClient(settings: settings) {
+                Task { _ = try? await api.ping() }   // geweigerde code: misschien inmiddels weer geldig
+            }
+        } else if let id = settings.selectedEventId {
             store.loadCached(id: id)          // direct starten, ook zonder internet
             if !settings.isStation { booth.enterIdle() }
             Task { await store.sync(id: id, settings: settings) }   // daarna bijwerken als er internet is

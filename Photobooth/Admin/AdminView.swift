@@ -30,6 +30,26 @@ struct AdminView: View {
                          : "Photobooth: maakt de foto's. Kies Deelstation voor een losse iPad waarop gasten hun foto's terugvinden.")
                 }
 
+                Section {
+                    NavigationLink { ServerSettingsView() } label: {
+                        HStack {
+                            Label("Photobooth-code", systemImage: "key.fill")
+                            Spacer()
+                            if settings.isDemo {
+                                Text("DEMO").font(.caption.bold()).padding(.horizontal, 8).padding(.vertical, 3)
+                                    .background(Capsule().fill(Color.orange.opacity(0.3)))
+                            } else {
+                                Text("Actief").font(.caption.bold()).foregroundStyle(.green)
+                            }
+                        }
+                    }
+                } footer: {
+                    if settings.isDemo {
+                        Text(settings.codeRejected && !settings.codeMessage.isEmpty ? settings.codeMessage
+                             : "Zonder code draait de app als demo: alles uitproberen kan, maar printen, delen en uploaden staan uit. Een account of code aanvragen: \(AppSettings.contactEmail)")
+                    }
+                }
+
                 Section("Event") {
                     if let ev = store.current {
                         VStack(alignment: .leading, spacing: 4) {
@@ -108,7 +128,7 @@ struct AdminView: View {
 
                 Section("Online") {
                     NavigationLink { ServerSettingsView() } label: {
-                        Label("Server en apparaatsleutel", systemImage: "network")
+                        Label("Photobooth-code en server", systemImage: "network")
                     }
                     HStack {
                         Label("Wachtende uploads", systemImage: "icloud.and.arrow.up")
@@ -167,58 +187,101 @@ struct AdminView: View {
     }
 }
 
-// MARK: - Server
+// MARK: - Code
 
 @MainActor
 struct ServerSettingsView: View {
     @EnvironmentObject var settings: AppSettings
+    @EnvironmentObject var store: EventStore
     @State private var url = ""
     @State private var key = ""
     @State private var result: String?
     @State private var testing = false
+    @State private var confirmRemove = false
 
     var body: some View {
         Form {
             Section {
-                TextField("https://www.eventvrienden.nl/Photobooth", text: $url)
-                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-            } header: { Text("Server-adres") }
-            Section {
-                TextField("Plak hier de sleutel", text: $key)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .font(.system(.body, design: .monospaced))
-            } header: { Text("Apparaatsleutel") } footer: {
-                Text("Maak een sleutel aan op de website onder iPads.")
-            }
-            Section {
-                Button("Opslaan en verbinding testen") { Task { await save() } }
-                    .disabled(testing)
+                TextField("XXXX-XXXX-XXXX-XXXX-XXXX", text: $key)
+                    .textInputAutocapitalization(.characters).autocorrectionDisabled()
+                    .font(.system(.title3, design: .monospaced))
+                Button("Code opslaan en controleren") { Task { await save() } }
+                    .disabled(testing || key.trimmingCharacters(in: .whitespaces).isEmpty)
                 if testing { ProgressView() }
                 if let result { Text(result) }
+            } header: { Text("Photobooth-code") } footer: {
+                Text("Elke photobooth heeft een eigen code; maak hem aan op de website bij Apparaten. Een code werkt op één apparaat tegelijk. Nog geen account of code? Mail naar \(AppSettings.contactEmail).")
+            }
+
+            Section {
+                HStack {
+                    Text("Status")
+                    Spacer()
+                    Text(settings.isDemo ? "Demo (printen en delen uit)" : "Actief").foregroundStyle(settings.isDemo ? .orange : .green)
+                }
+                if settings.codeRejected, !settings.codeMessage.isEmpty {
+                    Text(settings.codeMessage).foregroundStyle(.orange)
+                }
+            }
+
+            if !settings.normalizedKey.isEmpty {
+                Section {
+                    Button("Code verwijderen van deze iPad", role: .destructive) { confirmRemove = true }
+                } footer: {
+                    Text("Haal de code hier weg voordat je hem op een ander apparaat gebruikt. Deze iPad gaat dan naar de demostand.")
+                }
+            }
+
+            Section {
+                DisclosureGroup("Geavanceerd: server-adres") {
+                    TextField("https://www.eventvrienden.nl/Photobooth", text: $url)
+                        .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                }
             }
         }
-        .navigationTitle("Server")
+        .navigationTitle("Code")
         .onAppear {
             url = settings.serverURL
             key = settings.deviceKey
         }
+        .confirmationDialog("Code verwijderen van deze iPad?", isPresented: $confirmRemove, titleVisibility: .visible) {
+            Button("Verwijderen", role: .destructive) { Task { await remove() } }
+        } message: {
+            Text("De code wordt vrijgegeven, zodat je hem op een ander apparaat kunt invullen. Foto's die nog niet online staan, worden eerst geüpload als dat lukt.")
+        }
     }
 
     private func save() async {
+        let k = key.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         settings.serverURL = url.trimmingCharacters(in: .whitespacesAndNewlines)
-        settings.deviceKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Hoofdletters alleen voor de nieuwe codes (met streepjes); oude lange sleutels ongewijzigd
+        settings.deviceKey = k.contains("-") ? k : key.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let api = APIClient(settings: settings) else {
-            result = "Vul een geldig adres en een volledige sleutel in."
+            result = "Vul de volledige code in."
             return
         }
         testing = true
         defer { testing = false }
         do {
             let name = try await api.ping()
-            result = "✅ Verbonden als \"\(name)\""
+            settings.codeRejected = false
+            settings.codeMessage = ""
+            result = "✅ Actief als \"\(name)\". Kies nu een event."
         } catch {
             result = "❌ \(error.localizedDescription)"
         }
+    }
+
+    private func remove() async {
+        if let api = APIClient(settings: settings) {
+            try? await api.releaseCode()
+        }
+        settings.deviceKey = ""
+        settings.codeRejected = false
+        settings.codeMessage = ""
+        key = ""
+        result = "Code verwijderd. Deze iPad staat nu in de demostand."
+        PrintLog.shared.add("code", "code verwijderd van deze iPad")
     }
 }
 

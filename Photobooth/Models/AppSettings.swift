@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import UIKit
 import CoreGraphics
 
 /// Camera-afstelling, per iPad bewaard (niet per event), zodat je ter plekke op het licht afstemt.
@@ -31,7 +32,15 @@ final class AppSettings: ObservableObject {
     private let defaults = UserDefaults.standard
 
     @Published var serverURL: String { didSet { defaults.set(serverURL, forKey: "serverURL") } }
+    /// De photobooth-code (van de website, Apparaten). Zonder geldige code draait de app als demo.
     @Published var deviceKey: String { didSet { Keychain.set(deviceKey, for: "deviceKey") } }
+    /// De server heeft de code geweigerd (bestaat niet, in gebruik op een ander apparaat, account uit)
+    @Published var codeRejected: Bool { didSet { defaults.set(codeRejected, forKey: "codeRejected") } }
+    @Published var codeMessage: String { didSet { defaults.set(codeMessage, forKey: "codeMessage") } }
+    /// Demostand: geen code, of de code is geweigerd. Printen, delen en uploaden staan dan uit.
+    var isDemo: Bool { normalizedKey.isEmpty || codeRejected }
+    var normalizedKey: String { deviceKey.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var codeObservers: [NSObjectProtocol] = []
     @Published var selectedEventId: Int? { didSet { defaults.set(selectedEventId, forKey: "selectedEventId") } }
     @Published var adminPin: String { didSet { Keychain.set(adminPin, for: "adminPin") } }
     /// Aparte pincode voor het ontwikkelaarsmenu ("" = nog niet ingesteld)
@@ -50,6 +59,8 @@ final class AppSettings: ObservableObject {
     init() {
         serverURL = defaults.string(forKey: "serverURL") ?? "https://www.eventvrienden.nl/Photobooth"
         deviceKey = Keychain.get("deviceKey") ?? ""
+        codeRejected = defaults.bool(forKey: "codeRejected")
+        codeMessage = defaults.string(forKey: "codeMessage") ?? ""
         selectedEventId = defaults.object(forKey: "selectedEventId") as? Int
         adminPin = Keychain.get("adminPin") ?? "1234"
         devPin = Keychain.get("devPin") ?? ""
@@ -68,7 +79,44 @@ final class AppSettings: ObservableObject {
     }
 
     var isServerConfigured: Bool {
-        URL(string: serverURL) != nil && deviceKey.count >= 40
+        URL(string: serverURL) != nil && normalizedKey.count >= 16
+    }
+
+    /// Luistert naar antwoorden van de website: een geweigerde code zet de app in de demostand,
+    /// een geaccepteerde code haalt hem er weer uit. (Geen internet verandert niets.)
+    func watchCodeStatus() {
+        guard codeObservers.isEmpty else { return }
+        codeObservers.append(NotificationCenter.default.addObserver(forName: .pbCodeRejected, object: nil, queue: .main) { [weak self] n in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.codeMessage = n.object as? String ?? "De code is niet (meer) geldig."
+                if !self.codeRejected { self.codeRejected = true }
+            }
+        })
+        codeObservers.append(NotificationCenter.default.addObserver(forName: .pbCodeAccepted, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.codeRejected else { return }
+                self.codeRejected = false
+                self.codeMessage = ""
+            }
+        })
+    }
+
+    /// Voor een account of code
+    static let contactEmail = "bram01vd@outlook.com"
+
+    /// Vaste, unieke ID van deze installatie (in de Keychain, blijft bewaard bij bijwerken van de app)
+    static let installID: String = {
+        if let id = Keychain.get("installId"), !id.isEmpty { return id }
+        let id = UUID().uuidString
+        Keychain.set(id, for: "installId")
+        return id
+    }()
+
+    /// Naam waaraan je op de website ziet waar de code in zit
+    static var installName: String {
+        let d = UIDevice.current
+        return "\(d.name) (\(DiagnosticsReporter.modelName))"
     }
 
     /// Aantal gemaakte prints per event (om het maximum te bewaken)
@@ -79,4 +127,10 @@ final class AppSettings: ObservableObject {
     private func save<T: Encodable>(_ value: T, _ key: String) {
         if let data = try? JSONEncoder().encode(value) { defaults.set(data, forKey: key) }
     }
+}
+
+extension Notification.Name {
+    /// De website weigerde de code (object: melding voor de gebruiker)
+    static let pbCodeRejected = Notification.Name("pbCodeRejected")
+    static let pbCodeAccepted = Notification.Name("pbCodeAccepted")
 }

@@ -76,7 +76,15 @@ struct StationView: View {
     var body: some View {
         ZStack {
             (store.current?.screenBackground ?? .black).ignoresSafeArea()
-            if let ev = store.current {
+            if settings.isDemo {
+                VStack(spacing: 16) {
+                    Text("Deelstation").font(.system(size: 44, weight: .heavy, design: .rounded))
+                    Text("Het deelstation werkt alleen met een photobooth-code. Houd linksboven 1,5 seconde ingedrukt › Code.")
+                        .multilineTextAlignment(.center).opacity(0.85)
+                    Text("Account of code aanvragen: \(AppSettings.contactEmail)").opacity(0.7)
+                }
+                .foregroundStyle(.white).padding(40)
+            } else if let ev = store.current, ev.id != 0 {
                 content(ev)
             } else {
                 VStack(spacing: 16) {
@@ -107,7 +115,7 @@ struct StationView: View {
 
     private func restart() {
         selected = nil
-        if let id = store.current?.id { model.start(settings: settings, eventId: id) } else { model.stop() }
+        if let id = store.current?.id, id != 0, !settings.isDemo { model.start(settings: settings, eventId: id) } else { model.stop() }
     }
 
     private func openAdmin() {

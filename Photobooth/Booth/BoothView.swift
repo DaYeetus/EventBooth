@@ -27,6 +27,14 @@ struct BoothView: View {
                 NoEventView { openAdmin() }
             }
 
+            // Demostand: duidelijk in beeld (niet tijdens het aftellen en de flits)
+            if settings.isDemo && !showsCamera {
+                DemoBadge()
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .padding(.bottom, 18)
+                    .allowsHitTesting(false)
+            }
+
             // Verborgen beheerknop: houd linksboven (of rechtsboven) 1,5 seconde vast, of tik er 5× snel op
             HStack {
                 AdminHotCorner { openAdmin() }
@@ -301,5 +309,24 @@ struct AdminHotCorner: View {
         holdTask?.cancel()
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         action()
+    }
+}
+
+/// Melding in de demostand (geen code): printen en delen staan uit
+struct DemoBadge: View {
+    var body: some View {
+        VStack(spacing: 4) {
+            Text("DEMO").font(.system(size: 22, weight: .black, design: .rounded)).tracking(4)
+            Text("Printen en delen staan uit. Code invullen: houd linksboven ingedrukt › Code.")
+                .font(.system(size: 15, weight: .semibold, design: .rounded))
+            Text("Account of code aanvragen: \(AppSettings.contactEmail)")
+                .font(.system(size: 14, weight: .medium, design: .rounded)).opacity(0.85)
+        }
+        .multilineTextAlignment(.center)
+        .foregroundStyle(.white)
+        .padding(.horizontal, 22).padding(.vertical, 12)
+        .background(RoundedRectangle(cornerRadius: 16).fill(Color.orange.opacity(0.92)))
+        .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
+        .padding(.horizontal, 20)
     }
 }

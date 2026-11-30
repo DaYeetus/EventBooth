@@ -30,11 +30,34 @@ struct APIClient {
         r.httpMethod = method
         r.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         r.setValue("application/json", forHTTPHeaderField: "Accept")
+        Self.addInstallHeaders(&r)
         return r
+    }
+
+    /// Eén code werkt op één apparaat: de website herkent dit apparaat aan deze ID
+    static func addInstallHeaders(_ r: inout URLRequest) {
+        r.setValue(AppSettings.installID, forHTTPHeaderField: "X-Install-Id")
+        // Alleen gewone tekens in een HTTP-header (bijv. ’ en é eruit)
+        let ascii = String(AppSettings.installName.folding(options: [.diacriticInsensitive, .widthInsensitive], locale: nil)
+            .unicodeScalars.filter { $0.isASCII && $0.value >= 32 && $0.value < 127 }.map(Character.init))
+        r.setValue(String(ascii.prefix(150)), forHTTPHeaderField: "X-Install-Name")
+    }
+
+    /// Antwoord van de website over de code doorgeven aan de app (demostand aan/uit)
+    static func reportCode(status: Int, data: Data) {
+        if (200..<300).contains(status) {
+            NotificationCenter.default.post(name: .pbCodeAccepted, object: nil)
+            return
+        }
+        guard [401, 403, 409].contains(status),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let code = obj["code"] as? String, ["invalid_code", "account_disabled", "in_use"].contains(code) else { return }
+        NotificationCenter.default.post(name: .pbCodeRejected, object: obj["error"] as? String)
     }
 
     private func check(_ data: Data, _ response: URLResponse) throws {
         guard let http = response as? HTTPURLResponse else { throw APIError(message: "Geen antwoord van de server") }
+        Self.reportCode(status: http.statusCode, data: data)
         guard (200..<300).contains(http.statusCode) else {
             if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let msg = obj["error"] as? String {
                 throw APIError(message: msg)
@@ -48,7 +71,9 @@ struct APIClient {
         let (data, resp) = try await Self.session.data(for: request("api/v1/ping"))
         try check(data, resp)
         let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-        return obj?["device"] as? String ?? "?"
+        let device = obj?["device"] as? String ?? "?"
+        let account = obj?["account"] as? String ?? ""
+        return account.isEmpty ? device : "\(device) · \(account)"
     }
 
     func events(all: Bool = false) async throws -> [EventSummary] {
@@ -128,6 +153,7 @@ struct APIClient {
         guard let url = URL(string: urlString) else { throw APIError(message: "Ongeldige bestandslink") }
         var r = URLRequest(url: url)
         r.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        Self.addInstallHeaders(&r)
         let (tmp, resp) = try await Self.session.download(for: r)
         if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             throw APIError(message: "Download mislukt (\(http.statusCode))")
@@ -184,6 +210,12 @@ struct APIClient {
         let (data, resp) = try await Self.session.data(for: r)
         try check(data, resp)
         return (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+    }
+
+    /// Code uit dit apparaat halen (de code is daarna vrij voor een ander apparaat)
+    func releaseCode() async throws {
+        let (data, resp) = try await Self.session.data(for: request("api/v1/release", method: "POST"))
+        try check(data, resp)
     }
 
     func uploadDevLog(printlog: String, crash: String?) async throws {

@@ -85,6 +85,20 @@ final class EventStore: ObservableObject {
         }
     }
 
+    // MARK: Demo
+
+    /// Ingebouwd demo-event (zonder code): alles werkt, maar printen en delen staan uit
+    func activateDemo() {
+        guard let url = Bundle.main.url(forResource: "DemoEvent", withExtension: "json"),
+              let data = try? Data(contentsOf: url), let cfg = try? EventConfig.decode(data) else {
+            current = nil
+            return
+        }
+        activate(cfg)
+    }
+
+    var isDemoEvent: Bool { current?.id == 0 }
+
     // MARK: Live bijwerken
 
     /// Kijkt elke paar seconden of het event online is aangepast (LED-ring, layout, startscherm...)
@@ -100,7 +114,7 @@ final class EventStore: ObservableObject {
     }
 
     func checkForChanges(settings: AppSettings) async {
-        guard !checking, !syncing, !isBusy(), let cfg = current, let api = APIClient(settings: settings) else { return }
+        guard !checking, !syncing, !isBusy(), let cfg = current, cfg.id != 0, !settings.codeRejected, let api = APIClient(settings: settings) else { return }
         checking = true
         defer { checking = false }
         let remote: String

@@ -309,7 +309,7 @@ final class BoothModel: ObservableObject {
         copies = max(1, min(s.print.copies, maxCopies))
 
         // Meteen veiligstellen en uploaden, zodat de QR-link direct werkt (printteller volgt later)
-        if let stripData {
+        if let stripData, !settings.isDemo, ev.id != 0 {   // demo: niets online zetten
             uploads.add(eventId: ev.id, eventName: ev.name, eventDate: ev.eventEndDate ?? ev.eventDate, token: token, takenAt: takenAt,
                         printCount: 0, strip: stripData, photos: photoData)
         }
@@ -426,7 +426,9 @@ final class BoothModel: ObservableObject {
         let posterData = poster.jpeg(maxSide: 1280, quality: 0.85) ?? Data()
 
         // Veiligstellen en uploaden (alleen via QR/galerij, niet printbaar)
-        if let mediaData {
+        if settings.isDemo || ev.id == 0 {
+            // demo: niets online zetten
+        } else if let mediaData {
             uploads.addMotion(eventId: ev.id, eventName: ev.name, eventDate: ev.eventEndDate ?? ev.eventDate, token: token, takenAt: takenAt,
                               kind: mode.rawValue, media: mediaData, ext: "gif", poster: posterData)
         } else if let mediaURL, let data = try? Data(contentsOf: mediaURL, options: .mappedIfSafe) {
