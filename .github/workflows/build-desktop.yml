@@ -25,7 +25,7 @@ jobs:
         with:
           name: Photobooth-DSLR-Windows
           path: desktop/dist/*.exe
-          retention-days: 30
+          retention-days: 14
 
   mac:
     runs-on: macos-latest
@@ -43,4 +43,4 @@ jobs:
         with:
           name: Photobooth-DSLR-Mac
           path: desktop/dist/*.dmg
-          retention-days: 30
+          retention-days: 14

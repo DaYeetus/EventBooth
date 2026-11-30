@@ -46,7 +46,7 @@ jobs:
         with:
           name: Photobooth-ipa
           path: Photobooth.ipa
-          retention-days: 30
+          retention-days: 14
 
       - name: Logbestand bewaren (ook als het misgaat)
         if: always()
