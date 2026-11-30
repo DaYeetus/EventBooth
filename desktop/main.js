@@ -76,6 +76,33 @@ function cacheUrl(abs) {
   return 'pbapp://app/__cache/' + rel;
 }
 
+// ---------------------------------------------------------------- demostand
+// Zonder (geldige) code: ingebouwd demo-event, geen printen, delen of uploaden.
+const DEMO_EVENT = JSON.parse(fs.readFileSync(path.join(__dirname, 'src', 'demo-event.json'), 'utf8'));
+const CONTACT_EMAIL = 'bram01vd@outlook.com';
+function isDemo() { const s = store.get(); return !s.deviceKey || !s.deviceKey.trim() || !!s.codeRejected; }
+function applyDemo() {
+  if (isDemo()) {
+    sync.current = { config: DEMO_EVENT, assetFiles: {} };
+  } else if (!sync.current || !sync.current.config.id) {
+    const id = store.get().eventId;
+    sync.current = null;
+    if (id) { sync.loadCached(id); if (api.configured) sync.sync(id).then(() => send('event:changed', stateForRenderer())).catch(e => log('sync', e.message)); }
+  }
+}
+function onCodeStatus(ok, msg) {
+  const s = store.get();
+  if (ok && s.codeRejected) {
+    store.set({ codeRejected: false, codeMessage: '' });
+    log('code', 'code geaccepteerd');
+    applyDemo(); send('event:changed', stateForRenderer());
+  } else if (!ok && (!s.codeRejected || s.codeMessage !== msg)) {
+    store.set({ codeRejected: true, codeMessage: msg || 'De code is niet (meer) geldig.' });
+    log('code', 'demostand: ' + (msg || ''));
+    applyDemo(); send('event:changed', stateForRenderer());
+  }
+}
+
 function stateForRenderer() {
   const cur = sync.current;
   let event = null;
@@ -87,7 +114,7 @@ function stateForRenderer() {
   return {
     settings: store.get(), event, version: app.getVersion(), platform: process.platform,
     pendingUploads: uploads.pending().length, uploadError: uploads.lastError, syncStatus: sync.status,
-    configured: api.configured
+    configured: api.configured, demo: isDemo(), codeMessage: store.get().codeMessage || '', contactEmail: CONTACT_EMAIL
   };
 }
 
@@ -125,14 +152,33 @@ function setupIPC() {
   ipcMain.handle('state:get', () => stateForRenderer());
   ipcMain.handle('settings:set', (e, patch) => {
     const before = store.get().kiosk;
+    if (patch && 'deviceKey' in patch && patch.deviceKey !== store.get().deviceKey) Object.assign(patch, { codeRejected: false, codeMessage: '' });
     const s = store.set(patch);
     if (win && patch && 'kiosk' in patch && patch.kiosk !== before) { win.setKiosk(!!s.kiosk); win.setFullScreen(!!s.kiosk); }
     if (patch && patch.print && share) share.apply().catch(err => log('delen', err.message));
     return s;
   });
-  ipcMain.handle('api:ping', async () => { try { await api.ping(); return { ok: true }; } catch (e) { return { ok: false, error: e.message }; } });
+  ipcMain.handle('api:ping', async () => {
+    try {
+      const r = await api.ping();
+      onCodeStatus(true);
+      applyDemo();                                   // net een code ingevuld: uit de demostand
+      send('event:changed', stateForRenderer());
+      return { ok: true, name: (r.device || '') + (r.account ? ' · ' + r.account : '') };
+    } catch (e) { return { ok: false, error: e.message }; }
+  });
+  // Code uit deze computer halen (vrijgeven voor een ander apparaat) → demostand
+  ipcMain.handle('code:remove', async () => {
+    try { if (api.configured) await api.release(); } catch (e) { log('code', 'vrijgeven: ' + e.message); }
+    store.set({ deviceKey: '', codeRejected: false, codeMessage: '' });
+    log('code', 'code verwijderd van deze computer');
+    applyDemo();
+    send('event:changed', stateForRenderer());
+    return stateForRenderer();
+  });
   ipcMain.handle('events:list', async (e, all) => (await api.events(all)).events);
   ipcMain.handle('event:select', async (e, id) => {
+    if (isDemo()) throw new Error('Vul eerst een geldige code in.');
     store.set({ eventId: id });
     await sync.sync(id);
     return stateForRenderer();
@@ -142,6 +188,7 @@ function setupIPC() {
 
   ipcMain.handle('session:save', async (e, s) => {
     const cfg = sync.current && sync.current.config;
+    if (isDemo() || !cfg || !cfg.id) return false;   // demo: niets online zetten
     const item = {
       token: s.token, eventId: cfg.id, eventName: cfg.name, eventDate: cfg.event_end_date || cfg.event_date,
       takenAt: s.takenAt, printCount: s.printCount || 0, kind: 'photo'
@@ -157,6 +204,7 @@ function setupIPC() {
   });
 
   ipcMain.handle('print', async (e, { jpeg, profile, copies, landscape, jobName }) => {
+    if (isDemo()) return { ok: false, error: 'Printen staat uit in de demostand. Vul een code in.' };
     try {
       await printJPEG(profile, Buffer.from(jpeg), copies, landscape, jobName);
       return { ok: true };
@@ -249,10 +297,13 @@ app.whenReady().then(async () => {
   sync.onChange = () => send('event:changed', stateForRenderer());
   uploads.onStatus = (n) => send('uploads:status', { pending: n, error: uploads.lastError });
 
+  api.onCode = onCodeStatus;
+  sync.isDemo = isDemo;
   const id = store.get().eventId;
-  if (id) sync.loadCached(id);
+  if (isDemo()) applyDemo(); else if (id) sync.loadCached(id);
   createWindow();
-  if (id && api.configured) sync.sync(id).catch(e => log('sync', e.message));
+  if (id && api.configured && !isDemo()) sync.sync(id).catch(e => log('sync', e.message));
+  if (store.get().codeRejected && api.configured) api.ping().catch(() => {});   // misschien weer geldig
   sync.startAutoRefresh();
   printer.startKeepWarm();
   share.apply().catch(e => log('delen', e.message));

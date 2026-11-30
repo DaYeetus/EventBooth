@@ -1,0 +1,164 @@
+{
+ "id": 0,
+ "name": "Demo photobooth",
+ "client_name": "",
+ "event_date": null,
+ "booth_type": "ipad",
+ "event_end_date": null,
+ "location": "",
+ "updated_at": "2026-01-01 00:00:00",
+ "version": "demo",
+ "settings": {
+  "start": {
+   "title": "Demo photobooth",
+   "subtitle": "Tik om te proberen",
+   "button_text": "Start",
+   "text_color": "#ffffff",
+   "background_color": "#111111",
+   "background_asset": null,
+   "show_overlay": true
+  },
+  "capture": {
+   "countdown": 3,
+   "countdown_next": 0,
+   "between": 2,
+   "review_seconds": 6,
+   "retake": false
+  },
+  "result": {
+   "idle_seconds": 10,
+   "confirm_seconds": 10,
+   "ask": true
+  },
+  "modes": {
+   "photo": true,
+   "gif": false,
+   "boomerang": false,
+   "video": false,
+   "overlay_asset": null
+  },
+  "gif": {
+   "frames": 4,
+   "frame_ms": 500
+  },
+  "boomerang": {
+   "seconds": 2
+  },
+  "video": {
+   "seconds": 10,
+   "audio": true
+  },
+  "print": {
+   "enabled": false,
+   "copies": 1,
+   "max_copies": 2,
+   "guest_choose_copies": false,
+   "max_prints_event": 0
+  },
+  "share": {
+   "qr_enabled": false,
+   "qr_seconds": 30
+  },
+  "station": {
+   "qr": true,
+   "print": true,
+   "copies": 1,
+   "max_per_photo": 2
+  },
+  "mail": {
+   "auto": true,
+   "to": "",
+   "cc": "",
+   "send_time": "10:00"
+  },
+  "sounds": {
+   "source": "device",
+   "trigger": "none",
+   "shot": "none",
+   "result": "none",
+   "trigger_asset": null,
+   "shot_asset": null,
+   "result_asset": null,
+   "volume": 80
+  },
+  "colors": {
+   "button": null,
+   "button_text": "#ffffff",
+   "highlight": null,
+   "text": "#ffffff",
+   "background": "#000000"
+  },
+  "led": {
+   "idle_mode": "cycle",
+   "idle_colors": [
+    "#ff2d75",
+    "#ffb000",
+    "#00c2ff",
+    "#8a2be2"
+   ],
+   "cycle_seconds": 2,
+   "animation": 1,
+   "animation_speed": 3,
+   "idle_brightness": 4,
+   "countdown_color": "#ffffff",
+   "flash_mode": "white1",
+   "flash_brightness": 6,
+   "flash_hold_ms": 600
+  },
+  "camera": {
+   "mirror_preview": true,
+   "mirror_photo": false
+  }
+ },
+ "branding": {
+  "primary": "#e8336d",
+  "accent": "#ffb000",
+  "background": "#fff8f3",
+  "text": "#1d1b20",
+  "logo_asset": null,
+  "font_asset": null,
+  "qr_logo_asset": null
+ },
+ "layout": {
+  "format": "2x6",
+  "orientation": "portrait",
+  "width": 600,
+  "height": 1800,
+  "background_color": "#ffffff",
+  "background_asset": null,
+  "overlay_asset": null,
+  "photos": [
+   {
+    "x": 40,
+    "y": 165,
+    "w": 520,
+    "h": 390,
+    "shot": 1,
+    "radius": 0
+   },
+   {
+    "x": 40,
+    "y": 615,
+    "w": 520,
+    "h": 390,
+    "shot": 2,
+    "radius": 0
+   },
+   {
+    "x": 40,
+    "y": 1065,
+    "w": 520,
+    "h": 390,
+    "shot": 3,
+    "radius": 0
+   }
+  ],
+  "texts": [],
+  "show_texts": true,
+  "qr_logo_asset": null,
+  "qr_logo_size": 22
+ },
+ "shots": 3,
+ "assets": [],
+ "share_url_template": ""
+}

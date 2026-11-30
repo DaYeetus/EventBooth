@@ -17,6 +17,7 @@ class EventSync {
     this.syncing = false;
     this.timer = null;
     this.isBusy = () => false;
+    this.isDemo = () => false;
     this.onChange = () => {};
     this.status = '';
   }
@@ -73,7 +74,7 @@ class EventSync {
     if (this.timer) return;
     this.timer = setInterval(async () => {
       const cur = this.current;
-      if (!cur || this.syncing || this.isBusy() || !this.api.configured) return;
+      if (!cur || !cur.config.id || this.syncing || this.isBusy() || !this.api.configured || this.isDemo()) return;
       try {
         const v = await this.api.version(cur.config.id);
         if (v && v.version && v.version !== cur.config.version && !this.isBusy()) {

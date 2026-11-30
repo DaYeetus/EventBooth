@@ -2,11 +2,21 @@
 /* Praat met de website (zelfde API als de iPad-app). */
 
 class API {
-  constructor(store) { this.store = store; }
+  constructor(store) {
+    this.store = store;
+    this.onCode = () => {};   // (ok, melding) — de code is (niet meer) geldig
+    if (!store.get().installId) store.set({ installId: require('crypto').randomUUID() });
+  }
 
   get configured() {
     const s = this.store.get();
-    return !!(s.serverURL && s.deviceKey && s.deviceKey.length >= 40);
+    return !!(s.serverURL && s.deviceKey && s.deviceKey.trim().length >= 16);
+  }
+
+  installName() {
+    const os = require('os');
+    const name = os.hostname().replace(/\.local$/i, '') + ' (' + ({ darwin: 'Mac', win32: 'Windows', linux: 'Linux' }[process.platform] || process.platform) + ', DSLR-app)';
+    return name.normalize('NFD').replace(/[^\x20-\x7e]/g, '').slice(0, 150);
   }
 
   url(p) {
@@ -15,8 +25,9 @@ class API {
   }
 
   headers(extra) {
-    return Object.assign({ Authorization: 'Bearer ' + this.store.get().deviceKey, Accept: 'application/json',
-      'User-Agent': 'PhotoboothDSLR/0.1' }, extra || {});
+    const s = this.store.get();
+    return Object.assign({ Authorization: 'Bearer ' + s.deviceKey.trim(), Accept: 'application/json',
+      'User-Agent': 'PhotoboothDSLR/0.4', 'X-Install-Id': s.installId, 'X-Install-Name': this.installName() }, extra || {});
   }
 
   async request(p, opts = {}) {
@@ -27,6 +38,8 @@ class API {
       const text = await r.text();
       let json = null;
       try { json = text ? JSON.parse(text) : null; } catch (e) { /* geen JSON */ }
+      if (r.ok) this.onCode(true);
+      else if ([401, 403, 409].includes(r.status) && json && ['invalid_code', 'account_disabled', 'in_use'].includes(json.code)) this.onCode(false, json.error);
       if (!r.ok) {
         const msg = (json && json.error) || (r.status === 404 ? 'Niet gevonden (404). Klopt het server-adres? Of is de website nog niet bijgewerkt?' :
           r.status === 401 ? 'Sleutel van deze computer klopt niet (401).' : 'Server gaf ' + r.status);
@@ -37,6 +50,7 @@ class API {
   }
 
   ping() { return this.request('api/v1/ping', { timeout: 8000 }); }
+  release() { return this.request('api/v1/release', { method: 'POST', timeout: 8000 }); }
   events(all) { return this.request('api/v1/events' + (all ? '?all=1' : '')); }
   event(id) { return this.request('api/v1/events/' + id); }
   version(id) { return this.request('api/v1/events/' + id + '/version', { timeout: 8000 }); }

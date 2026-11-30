@@ -19,6 +19,8 @@
   function show(id) {
     ['idle', 'shoot', 'busy', 'result', 'message'].forEach(function (s) { $(s).hidden = s !== id; });
     $('live').hidden = !(id === 'shoot' || (id === 'idle' && alwaysLive()));
+    $('demo-badge').hidden = !(S && S.demo) || id === 'shoot' || id === 'busy';
+    if (S) $('demo-mail').textContent = S.contactEmail || '';
   }
   /** Geluiden: van het event (website) als die daar ingesteld zijn, anders die van deze laptop */
   function soundSettings() {
@@ -436,7 +438,12 @@
     if (!$('idle').hidden) startSession();
   });
 
-  window.pb.on('event:changed', function (s) { S = s; if (!busy) applyEvent(); });
+  window.pb.on('event:changed', function (s) {
+    S = s;
+    $('demo-badge').hidden = !S.demo || !$('shoot').hidden || !$('busy').hidden;
+    $('demo-mail').textContent = S.contactEmail || '';
+    if (!busy) { applyEvent(); if (!$('idle').hidden) enterIdle(); }
+  });
   window.pb.on('print:late-error', function (msg) { log('print later geweigerd: ' + msg); });
 
   // Voor het beheer

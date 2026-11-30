@@ -72,7 +72,7 @@
   }
 
   // ------------------------------------------------------------ opbouw
-  var TABS = [['verbinding', 'Verbinding'], ['event', 'Event'], ['camera', 'Camera'], ['printer', 'Printer'], ['led', 'LED en flits'], ['knop', 'Knop en geluid'], ['overig', 'Overig']];
+  var TABS = [['verbinding', 'Code'], ['event', 'Event'], ['camera', 'Camera'], ['printer', 'Printer'], ['led', 'LED en flits'], ['knop', 'Knop en geluid'], ['overig', 'Overig']];
 
   async function render() {
     S = await window.pb.state();
@@ -91,15 +91,29 @@
 
   // ------------------------------------------------------------ Verbinding
   function tabConnection(body) {
-    body.innerHTML = '<div class="card"><h2>Website</h2>' +
-      '<label>Adres van de website</label><input type="text" id="c-url" value="' + esc(S.settings.serverURL) + '">' +
-      '<label>Sleutel van deze computer</label><input type="password" id="c-key" value="' + esc(S.settings.deviceKey) + '" placeholder="Maak op de website een sleutel aan bij iPads/apparaten">' +
-      '<div class="row"><button class="btn" id="c-save">Opslaan en testen</button><span id="c-res"></span></div>' +
-      '<p class="hint">Op de website: Apparaten › nieuw apparaat (bijv. "DSLR-laptop"). Plak de sleutel hier.</p></div>';
+    var status = S.demo
+      ? '<p><span class="badge-demo">DEMO</span> Printen, delen en uploaden staan uit.' + (S.codeMessage ? '<br><span class="err">' + esc(S.codeMessage) + '</span>' : '') + '</p>'
+      : '<p><span class="ok">● Actief</span></p>';
+    body.innerHTML = '<div class="card"><h2>Photobooth-code</h2>' + status +
+      '<label>Code</label><input type="text" id="c-key" value="' + esc(S.settings.deviceKey) + '" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX" style="font-family:monospace;font-size:20px;letter-spacing:.05em;text-transform:uppercase" autocomplete="off" spellcheck="false">' +
+      '<div class="row"><button class="btn" id="c-save">Code opslaan en controleren</button><span id="c-res"></span></div>' +
+      '<p class="hint">Elke photobooth heeft een eigen code; maak hem aan op de website bij Apparaten. Een code werkt op één apparaat tegelijk. ' +
+      'Nog geen account of code? Mail naar <strong>' + esc(S.contactEmail || '') + '</strong>.</p>' +
+      (S.settings.deviceKey ? '<button class="btn danger" id="c-remove">Code verwijderen van deze computer</button><p class="hint">Doe dit voordat je de code op een ander apparaat gebruikt. Deze computer gaat dan naar de demostand.</p>' : '') +
+      '</div><div class="card"><details><summary>Geavanceerd: adres van de website</summary>' +
+      '<input type="text" id="c-url" value="' + esc(S.settings.serverURL) + '" style="margin-top:8px"></details></div>';
     $('c-save').onclick = async function () {
-      await save({ serverURL: $('c-url').value.trim(), deviceKey: $('c-key').value.trim() });
+      var raw = $('c-key').value.trim();
+      await save({ serverURL: $('c-url').value.trim(), deviceKey: raw.indexOf('-') >= 0 ? raw.toUpperCase() : raw });
+      $('c-res').textContent = 'Controleren…';
       var r = await window.pb.ping();
-      $('c-res').innerHTML = r.ok ? '<span class="ok">Verbonden ✓</span>' : '<span class="err">' + esc(r.error) + '</span>';
+      S = await window.pb.state();
+      $('c-res').innerHTML = r.ok ? '<span class="ok">Actief als "' + esc(r.name || '') + '" ✓ Kies nu een event.</span>' : '<span class="err">' + esc(r.error) + '</span>';
+    };
+    if ($('c-remove')) $('c-remove').onclick = async function () {
+      if (!confirm('Code verwijderen van deze computer? Hij wordt vrijgegeven voor een ander apparaat.')) return;
+      S = await window.pb.removeCode();
+      tabConnection(body);
     };
   }
 

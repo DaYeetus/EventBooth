@@ -5,7 +5,10 @@ const path = require('path');
 
 const DEFAULTS = {
   serverURL: 'https://www.eventvrienden.nl/Photobooth',
-  deviceKey: '',
+  deviceKey: '',               // photobooth-code (website › Apparaten); zonder code: demostand
+  codeRejected: false,         // de website weigerde de code (bestaat niet, op ander apparaat, account uit)
+  codeMessage: '',
+  installId: '',               // vaste ID van deze installatie (één code = één apparaat)
   eventId: null,
   adminPin: '1234',
   kiosk: true,

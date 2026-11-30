@@ -101,3 +101,13 @@ button { font: inherit; cursor: pointer; }
 .pin .dots { font-size: 30px; letter-spacing: 10px; min-height: 40px; }
 .pin .pad { display: grid; grid-template-columns: repeat(3, 80px); gap: 12px; justify-content: center; margin-top: 16px; }
 .pin .pad button { height: 80px; border-radius: 50%; border: 0; background: #e6e6ea; font-size: 26px; font-weight: 700; }
+
+/* Demostand */
+#demo-badge { position: fixed; left: 50%; bottom: 3vh; transform: translateX(-50%); z-index: 50; pointer-events: none;
+  background: rgba(240,140,0,.93); color: #fff; border-radius: 16px; padding: 10px 22px; text-align: center;
+  display: flex; flex-direction: column; gap: 2px; box-shadow: 0 6px 20px rgba(0,0,0,.35); max-width: 90vw; font-family: system-ui, sans-serif; }
+#demo-badge[hidden] { display: none; }
+#demo-badge strong { font-size: 22px; letter-spacing: .3em; }
+#demo-badge span { font-size: 15px; font-weight: 600; }
+#demo-badge small { font-size: 13px; opacity: .9; }
+.badge-demo { display: inline-block; background: #f08c00; color: #fff; font-weight: 800; letter-spacing: .15em; padding: 1px 8px; border-radius: 6px; margin-right: 6px; }

@@ -11,7 +11,10 @@ Werkt met dezelfde website, events, layouts, QR-codes, galerij en printer als de
 
 ## Eerste keer instellen
 Beheer openen: houd linksboven (of rechtsboven) **1,5 seconde** ingedrukt of tik er **5×** snel. Pincode standaard **1234**.
-1. **Verbinding:** website-adres + sleutel (maak op de website bij Apparaten een nieuw apparaat aan, bijv. "DSLR-laptop").
+1. **Code:** vul de photobooth-code in (website › Apparaten › Code maken). Een code werkt op één apparaat tegelijk;
+   haal hem eerst weg (Beheer › Code › Code verwijderen) voordat je hem op een andere computer gebruikt.
+   Zonder code draait de app als **demo**: alles uitproberen, maar niet printen, delen of uploaden.
+   Account of code aanvragen: bram01vd@outlook.com.
 2. **Event:** kies het event (DSLR-events staan bovenaan, met 📷).
 3. **Camera:**
    - *Webcam / HDMI-capturekaart:* werkt meteen.
