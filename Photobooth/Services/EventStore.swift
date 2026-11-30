@@ -90,11 +90,71 @@ final class EventStore: ObservableObject {
     /// Ingebouwd demo-event (zonder code): alles werkt, maar printen en delen staan uit
     func activateDemo() {
         guard let url = Bundle.main.url(forResource: "DemoEvent", withExtension: "json"),
-              let data = try? Data(contentsOf: url), let cfg = try? EventConfig.decode(data) else {
+              let data = try? Data(contentsOf: url),
+              var obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            current = nil
+            return
+        }
+        // Bestanden zoeken: eigen keuze > van de website > ingebouwd
+        var startFile = Bundle.main.url(forResource: "DemoStart", withExtension: "jpg")
+        var startMime = "image/jpeg"
+        var stripFile = Bundle.main.url(forResource: "DemoStrip", withExtension: "png")
+        var settingsObj = obj["settings"] as? [String: Any] ?? [:]
+        var startObj = settingsObj["start"] as? [String: Any] ?? [:]
+        var layoutObj = obj["layout"] as? [String: Any] ?? [:]
+        for source in [DemoDesign.Source.server, .own] {
+            let info = DemoDesign.info(source)
+            if let st = info["start"] as? [String: Any], let f = st["file"] as? String {
+                let u = DemoDesign.dir(source).appendingPathComponent(f)
+                if fm.fileExists(atPath: u.path) {
+                    startFile = u
+                    startMime = st["mime"] as? String ?? "image/jpeg"
+                    startObj["text_color"] = st["text_color"] as? String ?? "#ffffff"
+                    startObj["show_overlay"] = st["show_overlay"] as? Bool ?? true
+                }
+            }
+            if let sp = info["strip"] as? [String: Any], let f = sp["file"] as? String, let lay = sp["layout"] as? [String: Any],
+               let photos = lay["photos"] as? [[String: Any]], !photos.isEmpty {
+                let u = DemoDesign.dir(source).appendingPathComponent(f)
+                if fm.fileExists(atPath: u.path) {
+                    stripFile = u
+                    for k in ["format", "orientation", "width", "height", "photos"] { layoutObj[k] = lay[k] }
+                    obj["shots"] = photos.compactMap { $0["shot"] as? Int }.max() ?? photos.count
+                }
+            }
+        }
+        settingsObj["start"] = startObj
+        obj["settings"] = settingsObj
+        obj["layout"] = layoutObj
+        // Bestanden klaarzetten waar de app eventbestanden zoekt
+        let dir = eventDir(0).appendingPathComponent("assets")
+        for f in (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] { try? fm.removeItem(at: f) }
+        var assets: [[String: Any]] = []
+        var stamp = ""
+        for (id, file, mime) in [(900001, startFile, startMime), (900002, stripFile, "image/png")] {
+            guard let file else { continue }
+            let ext = mime == "video/mp4" ? "mp4" : mime == "image/png" ? "png" : "jpg"
+            try? fm.copyItem(at: file, to: dir.appendingPathComponent("\(id).\(ext)"))
+            let size = (try? fm.attributesOfItem(atPath: file.path)[.size] as? Int) ?? 0
+            stamp += file.lastPathComponent
+            assets.append(["id": id, "kind": id == 900001 ? "startscreen" : "overlay", "mime": mime, "width": 0, "height": 0,
+                           "size": size, "version": file.lastPathComponent, "url": ""])
+        }
+        obj["assets"] = assets
+        obj["version"] = "demo-" + String(stamp.hashValue, radix: 36)
+        guard let patched = try? JSONSerialization.data(withJSONObject: obj), let cfg = try? EventConfig.decode(patched) else {
             current = nil
             return
         }
         activate(cfg)
+    }
+
+    /// Demo-ontwerp van de website ophalen en meteen tonen (alleen in de demostand)
+    func refreshDemoDesign(settings: AppSettings) async {
+        guard isDemoEvent || current == nil, settings.isDemo else { return }
+        if await DemoDesign.refreshFromServer(serverURL: settings.serverURL), settings.isDemo {
+            activateDemo()
+        }
     }
 
     var isDemoEvent: Bool { current?.id == 0 }
@@ -106,7 +166,10 @@ final class EventStore: ObservableObject {
     func startAutoRefresh(settings: AppSettings, every seconds: Double = 4) {
         guard refreshTask == nil else { return }
         refreshTask = Task { @MainActor [weak self] in
+            var tick = 0
             while !Task.isCancelled {
+                if tick % 15 == 0 { await self?.refreshDemoDesign(settings: settings) }   // ± elke minuut
+                tick += 1
                 try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
                 await self?.checkForChanges(settings: settings)
             }

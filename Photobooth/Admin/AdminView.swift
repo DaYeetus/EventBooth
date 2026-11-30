@@ -224,6 +224,10 @@ struct ServerSettingsView: View {
                 }
             }
 
+            if settings.isDemo {
+                DemoOwnSection()
+            }
+
             if !settings.normalizedKey.isEmpty {
                 Section {
                     Button("Code verwijderen van deze iPad", role: .destructive) { confirmRemove = true }

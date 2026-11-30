@@ -29,10 +29,18 @@ struct BoothView: View {
 
             // Demostand: duidelijk in beeld (niet tijdens het aftellen en de flits)
             if settings.isDemo && !showsCamera {
-                DemoBadge()
-                    .frame(maxHeight: .infinity, alignment: .bottom)
-                    .padding(.bottom, 18)
-                    .allowsHitTesting(false)
+                if booth.phase == .result {
+                    // Bij het resultaat klein rechtsboven, zodat het printje vrij blijft
+                    DemoBadge(compact: true)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                        .padding(.top, 14)
+                        .allowsHitTesting(false)
+                } else {
+                    DemoBadge()
+                        .frame(maxHeight: .infinity, alignment: .bottom)
+                        .padding(.bottom, 18)
+                        .allowsHitTesting(false)
+                }
             }
 
             // Verborgen beheerknop: houd linksboven (of rechtsboven) 1,5 seconde vast, of tik er 5× snel op
@@ -314,18 +322,21 @@ struct AdminHotCorner: View {
 
 /// Melding in de demostand (geen code): printen en delen staan uit
 struct DemoBadge: View {
+    var compact = false
     var body: some View {
         VStack(spacing: 4) {
-            Text("DEMO").font(.system(size: 22, weight: .black, design: .rounded)).tracking(4)
-            Text("Printen en delen staan uit. Code invullen: houd linksboven ingedrukt › Code.")
-                .font(.system(size: 15, weight: .semibold, design: .rounded))
-            Text("Account of code aanvragen: \(AppSettings.contactEmail)")
-                .font(.system(size: 14, weight: .medium, design: .rounded)).opacity(0.85)
+            Text("DEMO").font(.system(size: compact ? 15 : 22, weight: .black, design: .rounded)).tracking(compact ? 3 : 4)
+            if !compact {
+                Text("Printen en delen staan uit. Code invullen: houd linksboven ingedrukt › Code.")
+                    .font(.system(size: 15, weight: .semibold, design: .rounded))
+                Text("Account of code aanvragen: \(AppSettings.contactEmail)")
+                    .font(.system(size: 14, weight: .medium, design: .rounded)).opacity(0.85)
+            }
         }
         .multilineTextAlignment(.center)
         .foregroundStyle(.white)
-        .padding(.horizontal, 22).padding(.vertical, 12)
-        .background(RoundedRectangle(cornerRadius: 16).fill(Color.orange.opacity(0.92)))
+        .padding(.horizontal, compact ? 14 : 22).padding(.vertical, compact ? 6 : 12)
+        .background(RoundedRectangle(cornerRadius: compact ? 12 : 16).fill(Color.orange.opacity(0.92)))
         .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
         .padding(.horizontal, 20)
     }

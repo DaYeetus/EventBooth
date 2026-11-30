@@ -7,15 +7,15 @@
  "event_end_date": null,
  "location": "",
  "updated_at": "2026-01-01 00:00:00",
- "version": "demo",
+ "version": "demo2",
  "settings": {
   "start": {
    "title": "Demo photobooth",
    "subtitle": "Tik om te proberen",
    "button_text": "Start",
    "text_color": "#ffffff",
-   "background_color": "#111111",
-   "background_asset": null,
+   "background_color": "#1a1238",
+   "background_asset": 900001,
    "show_overlay": true
   },
   "capture": {
@@ -124,9 +124,9 @@
   "orientation": "portrait",
   "width": 600,
   "height": 1800,
-  "background_color": "#ffffff",
+  "background_color": "#fff6ee",
   "background_asset": null,
-  "overlay_asset": null,
+  "overlay_asset": 900002,
   "photos": [
    {
     "x": 40,
@@ -159,6 +159,27 @@
   "qr_logo_size": 22
  },
  "shots": 3,
- "assets": [],
+ "assets": [
+  {
+   "id": 900001,
+   "kind": "startscreen",
+   "mime": "image/jpeg",
+   "width": 2048,
+   "height": 2048,
+   "size": 256550,
+   "version": "demo1",
+   "url": ""
+  },
+  {
+   "id": 900002,
+   "kind": "overlay",
+   "mime": "image/png",
+   "width": 600,
+   "height": 1800,
+   "size": 85175,
+   "version": "demo1",
+   "url": ""
+  }
+ ],
  "share_url_template": ""
 }

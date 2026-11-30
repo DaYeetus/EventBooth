@@ -111,3 +111,7 @@ button { font: inherit; cursor: pointer; }
 #demo-badge span { font-size: 15px; font-weight: 600; }
 #demo-badge small { font-size: 13px; opacity: .9; }
 .badge-demo { display: inline-block; background: #f08c00; color: #fff; font-weight: 800; letter-spacing: .15em; padding: 1px 8px; border-radius: 6px; margin-right: 6px; }
+/* Bij het resultaat: klein rechtsboven, zodat het printje vrij blijft */
+body:has(#result:not([hidden])) #demo-badge { top: 2vh; bottom: auto; left: auto; right: 2vw; transform: none; padding: 6px 14px; }
+body:has(#result:not([hidden])) #demo-badge > :not(strong) { display: none; }
+body:has(#result:not([hidden])) #demo-badge strong { font-size: 15px; }

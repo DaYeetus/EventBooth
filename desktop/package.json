@@ -1,7 +1,7 @@
 {
   "name": "photobooth-dslr",
   "productName": "Photobooth DSLR",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Eventvrienden photobooth voor DSLR-camera's (Windows en Mac)",
   "main": "main.js",
   "author": "Eventvrienden",

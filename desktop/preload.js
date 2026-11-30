@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld('pb', {
   quit: () => ipcRenderer.invoke('app:quit'),
   shareStatus: () => ipcRenderer.invoke('share:status'),
   removeCode: () => ipcRenderer.invoke('code:remove'),
+  setDemoOwn: (d) => ipcRenderer.invoke('demo:own', d),
   diag: (d) => ipcRenderer.send('diag:state', d),
   chooseSound: (slot) => ipcRenderer.invoke('sound:choose', slot),
   chooseBluetooth: (id) => ipcRenderer.invoke('bt:choose', id),

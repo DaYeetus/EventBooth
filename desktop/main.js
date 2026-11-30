@@ -80,10 +80,78 @@ function cacheUrl(abs) {
 // Zonder (geldige) code: ingebouwd demo-event, geen printen, delen of uploaden.
 const DEMO_EVENT = JSON.parse(fs.readFileSync(path.join(__dirname, 'src', 'demo-event.json'), 'utf8'));
 const CONTACT_EMAIL = 'bram01vd@outlook.com';
+// Ingebouwde achtergrond en fotostrip van de demo (renderer/demo)
+const DEMO_ASSET_URLS = { 900001: 'pbapp://app/demo/start.jpg', 900002: 'pbapp://app/demo/strip.png' };
+// Volgorde: eigen keuze op deze computer (demo-own) > van de website (demo-srv, door de developer) > ingebouwd
+const DEMO_DIRS = { own: () => path.join(DATA(), 'demo-own'), srv: () => path.join(DATA(), 'demo-srv') };
+function readDemoInfo(which) {
+  try { return JSON.parse(fs.readFileSync(path.join(DEMO_DIRS[which](), 'info.json'), 'utf8')); } catch (e) { return {}; }
+}
+function writeDemoInfo(which, info) {
+  fs.mkdirSync(DEMO_DIRS[which](), { recursive: true });
+  fs.writeFileSync(path.join(DEMO_DIRS[which](), 'info.json'), JSON.stringify(info));
+}
+/** Demo-event met de juiste achtergrond en printje, plus de links naar die bestanden */
+function buildDemo() {
+  const cfg = JSON.parse(JSON.stringify(DEMO_EVENT));
+  const urls = Object.assign({}, DEMO_ASSET_URLS);
+  for (const which of ['srv', 'own']) {
+    const info = readDemoInfo(which);
+    const st = info.start, sp = info.strip;
+    if (st && st.file && fs.existsSync(path.join(DEMO_DIRS[which](), st.file))) {
+      const a = cfg.assets.find(x => x.id === 900001);
+      a.mime = st.mime; a.version = which + st.file;
+      urls[900001] = cacheUrl(path.join(DEMO_DIRS[which](), st.file));
+      cfg.settings.start.text_color = st.text_color || '#ffffff';
+      cfg.settings.start.show_overlay = st.show_overlay !== false;
+    }
+    if (sp && sp.file && sp.layout && fs.existsSync(path.join(DEMO_DIRS[which](), sp.file))) {
+      const a = cfg.assets.find(x => x.id === 900002);
+      a.width = sp.width || a.width; a.height = sp.height || a.height; a.version = which + sp.file;
+      urls[900002] = cacheUrl(path.join(DEMO_DIRS[which](), sp.file));
+      Object.assign(cfg.layout, { format: sp.layout.format, orientation: sp.layout.orientation, width: sp.layout.width, height: sp.layout.height, photos: sp.layout.photos });
+      cfg.shots = Math.max(...sp.layout.photos.map(p => p.shot || 1));
+    }
+  }
+  cfg.version = 'demo-' + JSON.stringify(urls).length + '-' + Object.values(urls).join('').length;
+  return { config: cfg, assetFiles: {}, assetUrls: urls };
+}
+/** Demo-ontwerp van de website ophalen (werkt zonder code) */
+let demoFetching = false;
+async function fetchServerDemo() {
+  if (demoFetching || !isDemo()) return;
+  const base = (store.get().serverURL || '').replace(/\/+$/, '');
+  if (!base) return;
+  demoFetching = true;
+  try {
+    const r = await fetch(base + '/api/v1/demo', { headers: { Accept: 'application/json' } });
+    if (!r.ok) return;
+    const j = await r.json();
+    const cur = readDemoInfo('srv');
+    if (cur.version === j.version) return;
+    const dir = DEMO_DIRS.srv();
+    fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });
+    const info = { version: j.version };
+    for (const kind of ['start', 'strip']) {
+      const it = j[kind];
+      if (!it) continue;
+      const res = await fetch(it.url);
+      if (!res.ok) throw new Error(kind + ': ' + res.status);
+      const file = kind + '-' + j.version + ({ 'video/mp4': '.mp4', 'image/png': '.png' }[it.mime] || '.jpg');
+      fs.writeFileSync(path.join(dir, file), Buffer.from(await res.arrayBuffer()));
+      info[kind] = Object.assign({ file }, it, { url: undefined });
+    }
+    writeDemoInfo('srv', info);
+    log('demo', 'demo-ontwerp van de website bijgewerkt');
+    if (isDemo()) { applyDemo(); send('event:changed', stateForRenderer()); }
+  } catch (e) { log('demo', 'ophalen mislukt: ' + e.message); }
+  finally { demoFetching = false; }
+}
 function isDemo() { const s = store.get(); return !s.deviceKey || !s.deviceKey.trim() || !!s.codeRejected; }
 function applyDemo() {
   if (isDemo()) {
-    sync.current = { config: DEMO_EVENT, assetFiles: {} };
+    sync.current = buildDemo();
+    setTimeout(fetchServerDemo, 0);
   } else if (!sync.current || !sync.current.config.id) {
     const id = store.get().eventId;
     sync.current = null;
@@ -109,10 +177,13 @@ function stateForRenderer() {
   if (cur) {
     const assetUrl = {};
     for (const [id, f] of Object.entries(cur.assetFiles)) assetUrl[id] = cacheUrl(f);
+    Object.assign(assetUrl, cur.assetUrls || {});
     event = { config: cur.config, assetUrl };
   }
+  const ownDemo = readDemoInfo('own');
   return {
     settings: store.get(), event, version: app.getVersion(), platform: process.platform,
+    demoOwn: { start: !!ownDemo.start, strip: !!ownDemo.strip },
     pendingUploads: uploads.pending().length, uploadError: uploads.lastError, syncStatus: sync.status,
     configured: api.configured, demo: isDemo(), codeMessage: store.get().codeMessage || '', contactEmail: CONTACT_EMAIL
   };
@@ -166,6 +237,26 @@ function setupIPC() {
       send('event:changed', stateForRenderer());
       return { ok: true, name: (r.device || '') + (r.account ? ' · ' + r.account : '') };
     } catch (e) { return { ok: false, error: e.message }; }
+  });
+  // Eigen demo-ontwerp op deze computer (voor testers zonder code)
+  ipcMain.handle('demo:own', async (e, d) => {
+    const info = readDemoInfo('own');
+    if (d.reset) {
+      if (info[d.kind]) { try { fs.unlinkSync(path.join(DEMO_DIRS.own(), info[d.kind].file)); } catch (er) { /* al weg */ } }
+      delete info[d.kind];
+    } else {
+      if (!['start', 'strip'].includes(d.kind) || !d.bytes) throw new Error('Ongeldig bestand');
+      const ext = d.kind === 'strip' ? '.png' : ({ 'video/mp4': '.mp4', 'image/png': '.png' }[d.mime] || '.jpg');
+      if (info[d.kind]) { try { fs.unlinkSync(path.join(DEMO_DIRS.own(), info[d.kind].file)); } catch (er) { /* al weg */ } }
+      const file = d.kind + '-' + Date.now() + ext;
+      fs.mkdirSync(DEMO_DIRS.own(), { recursive: true });
+      fs.writeFileSync(path.join(DEMO_DIRS.own(), file), Buffer.from(d.bytes));
+      info[d.kind] = d.kind === 'strip' ? { file, width: d.width, height: d.height, layout: d.layout }
+        : { file, mime: d.mime || 'image/jpeg', text_color: d.text_color || '#ffffff', show_overlay: d.show_overlay !== false };
+    }
+    writeDemoInfo('own', info);
+    applyDemo(); send('event:changed', stateForRenderer());
+    return stateForRenderer();
   });
   // Code uit deze computer halen (vrijgeven voor een ander apparaat) → demostand
   ipcMain.handle('code:remove', async () => {
@@ -323,6 +414,7 @@ app.whenReady().then(async () => {
   };
   setTimeout(refreshPrinters, 5000);
   setInterval(refreshPrinters, 60000);
+  fetchServerDemo(); setInterval(fetchServerDemo, 60000);   // demo-ontwerp van de website (alleen in de demostand)
   diag.start();
   uploads.kick();
   setInterval(() => uploads.kick(), 60000);

@@ -100,7 +100,7 @@
       '<p class="hint">Elke photobooth heeft een eigen code; maak hem aan op de website bij Apparaten. Een code werkt op één apparaat tegelijk. ' +
       'Nog geen account of code? Mail naar <strong>' + esc(S.contactEmail || '') + '</strong>.</p>' +
       (S.settings.deviceKey ? '<button class="btn danger" id="c-remove">Code verwijderen van deze computer</button><p class="hint">Doe dit voordat je de code op een ander apparaat gebruikt. Deze computer gaat dan naar de demostand.</p>' : '') +
-      '</div><div class="card"><details><summary>Geavanceerd: adres van de website</summary>' +
+      '</div>' + (S.demo ? demoOwnCard() : '') + '<div class="card"><details><summary>Geavanceerd: adres van de website</summary>' +
       '<input type="text" id="c-url" value="' + esc(S.settings.serverURL) + '" style="margin-top:8px"></details></div>';
     $('c-save').onclick = async function () {
       var raw = $('c-key').value.trim();
@@ -110,11 +110,51 @@
       S = await window.pb.state();
       $('c-res').innerHTML = r.ok ? '<span class="ok">Actief als "' + esc(r.name || '') + '" ✓ Kies nu een event.</span>' : '<span class="err">' + esc(r.error) + '</span>';
     };
+    if (S.demo) bindDemoOwn(body);
     if ($('c-remove')) $('c-remove').onclick = async function () {
       if (!confirm('Code verwijderen van deze computer? Hij wordt vrijgegeven voor een ander apparaat.')) return;
       S = await window.pb.removeCode();
       tabConnection(body);
     };
+  }
+
+  // Testers zonder code: eigen startscherm en printje, alleen op deze computer
+  function demoOwnCard() {
+    var o = S.demoOwn || {};
+    return '<div class="card"><h2>Zelf testen met je eigen ontwerp</h2>' +
+      '<p class="hint">Kies je eigen startscherm en printje om de photobooth in de demostand echt uit te proberen. Ze blijven alleen op deze computer.</p>' +
+      '<label>Startscherm (JPG, PNG of MP4)</label><div class="row"><input type="file" id="d-start" accept="image/jpeg,image/png,video/mp4">' +
+      (o.start ? '<button class="btn sec" id="d-start-reset">Standaard</button>' : '') + '</div>' +
+      '<div class="row"><label class="inline"><input type="checkbox" id="d-overlay" checked> Tekst en startknop tonen</label>' +
+      '<label class="inline">Tekstkleur <input type="color" id="d-color" value="#ffffff"></label></div>' +
+      '<label>Printje (PNG met doorzichtige vakken voor de foto\'s; 2x6 of 4x6)</label><div class="row"><input type="file" id="d-strip" accept="image/png">' +
+      (o.strip ? '<button class="btn sec" id="d-strip-reset">Standaard</button>' : '') + '</div>' +
+      '<p id="d-res" class="hint"></p></div>';
+  }
+  function bindDemoOwn(body) {
+    var res = $('d-res');
+    function done(st, text) { S = st; tabConnection(body); $('d-res').innerHTML = '<span class="ok">' + esc(text) + '</span>'; }
+    $('d-start').onchange = async function () {
+      var f = this.files[0]; if (!f) return;
+      var st = await window.pb.setDemoOwn({ kind: 'start', bytes: await f.arrayBuffer(), mime: f.type, text_color: $('d-color').value, show_overlay: $('d-overlay').checked });
+      done(st, 'Startscherm ingesteld ✓');
+    };
+    $('d-strip').onchange = function () {
+      var f = this.files[0]; if (!f) return;
+      var img = new Image();
+      img.onload = async function () {
+        var r = PBTemplate.analyze(img);
+        if (!r.hasAlpha || !r.holes.length) { res.innerHTML = '<span class="err">Geen doorzichtige fotovakken gevonden. Maak de plekken voor de foto\'s doorzichtig.</span>'; return; }
+        var dims = { '2x6': [600, 1800], '2x2x6': [1200, 1800], '4x6portrait': [1200, 1800], '4x6landscape': [1800, 1200] }[r.format === '4x6' ? '4x6' + r.orientation : r.format] || [600, 1800];
+        var slots = PBTemplate.toSlots(r.holes, r.format, dims[0], dims[1]).slice(0, 6);
+        var layout = { format: r.format, orientation: r.orientation, width: dims[0], height: dims[1], photos: slots };
+        var st = await window.pb.setDemoOwn({ kind: 'strip', bytes: await f.arrayBuffer(), width: r.width, height: r.height, layout: layout });
+        done(st, 'Printje ingesteld: ' + r.label + ', ' + slots.length + ' foto\'s ✓');
+      };
+      img.src = URL.createObjectURL(f);
+    };
+    if ($('d-start-reset')) $('d-start-reset').onclick = async function () { done(await window.pb.setDemoOwn({ kind: 'start', reset: true }), 'Standaard startscherm'); };
+    if ($('d-strip-reset')) $('d-strip-reset').onclick = async function () { done(await window.pb.setDemoOwn({ kind: 'strip', reset: true }), 'Standaard printje'); };
   }
 
   // ------------------------------------------------------------ Event
