@@ -31,7 +31,7 @@
     return navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: [SERVICE] })
       .then(function (dev) {
         self.device = dev;
-        dev.addEventListener('gattserverdisconnected', function () { self.char = null; self.onState('Verbinding verbroken'); });
+        dev.addEventListener('gattserverdisconnected', function () { self.char = null; window.pb.diag({ led: false }); self.onState('Verbinding verbroken'); });
         return dev.gatt.connect();
       })
       .then(function (srv) { return srv.getPrimaryService(SERVICE); })
@@ -39,6 +39,7 @@
       .then(function (ch) {
         self.char = ch;
         self.knownBrightness = null; self.knownSpeed = null; self.inEffect = false; self.white = -1;
+        window.pb.diag({ led: true });
         self.onState('Verbonden met ' + (self.device.name || 'LED-controller'));
         return { id: self.device.id, name: self.device.name || '' };
       });

@@ -81,6 +81,7 @@ final class EventStore: ObservableObject {
             lastError = nil
         } catch {
             lastError = "Synchroniseren mislukt: \(error.localizedDescription)"
+            PrintLog.shared.add("sync", lastError ?? "")
         }
     }
 

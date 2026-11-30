@@ -21,7 +21,9 @@ final class CameraController: NSObject, ObservableObject {
     @Published private(set) var authorized: Bool?
     @Published private(set) var running = false
     @Published private(set) var ranges = Ranges()
-    @Published private(set) var errorText: String?
+    @Published private(set) var errorText: String? {
+        didSet { if let e = errorText, e != oldValue { PrintLog.shared.add("camera", e) } }
+    }
     /// Huidige automatische waarden, handig om handmatige instellingen op te baseren
     @Published private(set) var currentISO: Float = 0
     @Published private(set) var currentShutter: Double = 0

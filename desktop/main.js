@@ -11,6 +11,7 @@ const { EventSync } = require('./src/sync');
 const { UploadQueue } = require('./src/uploads');
 const { NetworkPrinter, discover, printSystem, getBonjour } = require('./src/printing');
 const { PrintShare } = require('./src/printshare');
+const { Diagnostics } = require('./src/diagnostics');
 const { CameraHub } = require('./src/camera');
 
 protocol.registerSchemesAsPrivileged([
@@ -27,10 +28,14 @@ const DATA = () => app.getPath('userData');
 
 // ---------------------------------------------------------------- log
 const logLines = [];
+let logSeq = 0;
+// Status voor de diagnose op afstand
+const diagState = { lastPrint: null, camera: null, led: null, systemPrinters: null };
 function log(tag, text) {
   const t = new Date();
   const line = t.toTimeString().slice(0, 8) + '.' + String(t.getMilliseconds()).padStart(3, '0') + '  [' + tag + '] ' + text;
   logLines.push(line);
+  logSeq++;
   if (logLines.length > 1500) logLines.splice(0, logLines.length - 1500);
   try { fs.appendFileSync(path.join(DATA(), 'log.txt'), line + '\n'); } catch (e) {}
 }
@@ -91,15 +96,25 @@ async function printJPEG(profile, buf, copies, landscape, jobName) {
   const s = store.get().print;
   const t0 = Date.now();
   log('print', 'start: ' + copies + '× ' + profile + ' via ' + (s.mode === 'network' ? 'netwerk' : 'systeemprinter'));
-  if (s.mode === 'network') {
-    const url = s.network[profile];
-    if (!url) throw new Error('Geen netwerkprinter gekozen voor ' + profile);
-    await printer.print(url, null, buf, jobName, copies, (err) => send('print:late-error', err.message));
-  } else {
-    const name = s.system[profile];
-    if (!name) throw new Error('Geen printer gekozen voor ' + profile);
-    for (let i = 0; i < copies; i++) await printSystem(BrowserWindow, buf, name, landscape);
-    log('print', 'naar ' + name + ' gestuurd in ' + (Date.now() - t0) + ' ms');
+  try {
+    if (s.mode === 'network') {
+      const url = s.network[profile];
+      if (!url) throw new Error('Geen netwerkprinter gekozen voor ' + profile);
+      await printer.print(url, null, buf, jobName, copies, (err) => {
+        diagState.lastPrint = { ok: false, at: Date.now(), text: 'Printer meldde achteraf: ' + err.message };
+        send('print:late-error', err.message);
+      });
+      (printer.contact = printer.contact || {})[url] = Date.now();
+    } else {
+      const name = s.system[profile];
+      if (!name) throw new Error('Geen printer gekozen voor ' + profile);
+      for (let i = 0; i < copies; i++) await printSystem(BrowserWindow, buf, name, landscape);
+      log('print', 'naar ' + name + ' gestuurd in ' + (Date.now() - t0) + ' ms');
+    }
+    diagState.lastPrint = { ok: true, at: Date.now(), text: copies + '× ' + profile };
+  } catch (err) {
+    diagState.lastPrint = { ok: false, at: Date.now(), text: 'Printen mislukt: ' + err.message };
+    throw err;
   }
 }
 
@@ -150,6 +165,7 @@ function setupIPC() {
       return { ok: false, error: err.message };
     }
   });
+  ipcMain.on('diag:state', (e, d) => { if (d && 'led' in d) diagState.led = { connected: !!d.led, at: Date.now() }; });
   ipcMain.handle('share:status', () => share.status);
   ipcMain.handle('sound:choose', async (e, slot) => {
     const r = await dialog.showOpenDialog(win, { title: 'Geluid kiezen', properties: ['openFile'],
@@ -175,8 +191,12 @@ function setupIPC() {
   ipcMain.handle('camera:stopLive', () => camera.stopLive());
   ipcMain.handle('camera:capture', async (e, token, n) => {
     const f = path.join(DATA(), 'opnames', token, 'shot-' + n + '.jpg');
-    try { await camera.capture(f); return { ok: true, path: f, url: cacheUrl(f) }; }
-    catch (err) { log('camera', 'foto mislukt: ' + err.message); return { ok: false, error: err.message }; }
+    try { await camera.capture(f); diagState.camera = { ok: true, at: Date.now() }; return { ok: true, path: f, url: cacheUrl(f) }; }
+    catch (err) {
+      log('camera', 'foto mislukt: ' + err.message);
+      diagState.camera = { ok: false, at: Date.now(), text: 'Foto mislukt: ' + err.message };
+      return { ok: false, error: err.message };
+    }
   });
 
   ipcMain.handle('log:add', (e, tag, text) => log(tag, text));
@@ -236,6 +256,23 @@ app.whenReady().then(async () => {
   sync.startAutoRefresh();
   printer.startKeepWarm();
   share.apply().catch(e => log('delen', e.message));
+
+  // Diagnose op afstand
+  const diag = new Diagnostics({
+    app, store, api, sync, uploads, printer, share, dataDir: DATA(), state: diagState,
+    logLines: (after) => {
+      const fresh = Math.max(0, Math.min(logSeq - after, logLines.length));
+      return { lines: logLines.slice(logLines.length - fresh).slice(-400), seq: logSeq };
+    },
+    fullLog: () => logLines.join('\n')
+  });
+  const refreshPrinters = async () => {
+    if (store.get().print.mode !== 'system' || !win || win.isDestroyed()) { diagState.systemPrinters = null; return; }
+    try { diagState.systemPrinters = (await win.webContents.getPrintersAsync()).map(p => p.name); } catch (e) {}
+  };
+  setTimeout(refreshPrinters, 5000);
+  setInterval(refreshPrinters, 60000);
+  diag.start();
   uploads.kick();
   setInterval(() => uploads.kick(), 60000);
   setTimeout(() => uploads.cleanup().then(t => log('opruimen', t)), 60000);

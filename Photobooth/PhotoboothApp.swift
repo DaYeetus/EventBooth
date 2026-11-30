@@ -55,6 +55,7 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var started = false
     @State private var devLog = DevLogUploader()
+    @State private var diagnostics: DiagnosticsReporter?
 
     var body: some View {
         Group {
@@ -108,6 +109,9 @@ struct RootView: View {
         store.startAutoRefresh(settings: settings)
         devLog.start(settings: settings)
         uploads.startCleanup()                  // foto's 1 dag na het event van de iPad (als alles online staat)        // printlog online zetten (ontwikkelaarspagina)
-        PrintLog.shared.add("app", "gestart")
+        // Diagnose op afstand (website › Apparaten › Diagnose)
+        let diag = DiagnosticsReporter(settings: settings, store: store, camera: camera, led: led, printer: printer, uploads: uploads)
+        diag.start()
+        diagnostics = diag
     }
 }

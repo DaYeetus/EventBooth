@@ -184,3 +184,9 @@ Elke iPad met iPadOS 17 of nieuwer (iPad 6e generatie / 2018 en nieuwer, alle Ai
 5. Printer: elke iPad heeft zijn eigen printerkeuze (Beheer › Printers). Dat kan de WCM Plus zijn, of de printer die met een kabel aan de
    DSLR-laptop zit: *Printer van DSLR-laptop…* (zet in de DSLR-app bij Printer "Printer delen met iPads" aan).
 6. Staand toont het deelstation een foto net als het resultaatscherm: foto in het midden, QR-code en knoppen rechts.
+
+## Diagnose op afstand
+De app stuurt elke minuut (en meteen bij een nieuwe storing) zijn status naar de website: event, printer (bereikbaar of niet),
+laatste print, uploads, camera, LED-ring, batterij, vrije opslag, storingen en de nieuwe regels uit het logboek.
+Op de website: **Apparaten** › klik op een apparaat. Daar staan de storingen, de status, het logboek (live, met filters)
+en de knop **Volledig logboek opvragen**. Met E-mail › Storingsmeldingen krijg je ernstige storingen ook per mail.

@@ -7,6 +7,16 @@ import UIKit
 final class PrintService: NSObject, ObservableObject {
     @Published var lastError: String?
     @Published var lastMethod: String?
+    /// Laatste printopdracht: gelukt of niet (voor de diagnose op afstand)
+    @Published private(set) var lastPrint: (ok: Bool, at: Date, text: String)?
+
+    /// Hoe lang geleden de printer voor dit profiel nog antwoordde (nil = nog nooit)
+    func contactAge(_ profile: PrinterProfile) -> TimeInterval? {
+        guard let s = settings.printerURLs[profile.rawValue], let d = lastContact[s] else { return nil }
+        return Date().timeIntervalSince(d)
+    }
+
+    var directPrinting: Bool { directEnabled }
     private var targets: [String: DirectIPP.Target] = [:]
     private var lastCalibrationFail: Date?
 
@@ -169,6 +179,14 @@ final class PrintService: NSObject, ObservableObject {
     /// Stuur het printvel `copies` keer naar de printer. Geeft true terug als de opdracht is aangenomen.
     func print(sheet: UIImage, copies: Int, profile: PrinterProfile, jobName: String) async -> Bool {
         guard copies > 0 else { return true }
+        lastError = nil
+        let ok = await printJob(sheet: sheet, copies: copies, profile: profile, jobName: jobName)
+        lastPrint = (ok, Date(), ok ? "\(copies)× \(profile.title) via \(lastMethod ?? "?")" : (lastError ?? "Printen mislukt"))
+        if !ok { PrintLog.shared.add("fout", "print mislukt: \(lastError ?? "onbekend")") }
+        return ok
+    }
+
+    private func printJob(sheet: UIImage, copies: Int, profile: PrinterProfile, jobName: String) async -> Bool {
         guard let printer = printer(profile) else {
             lastError = "Geen printer ingesteld voor \(profile.title)."
             return false

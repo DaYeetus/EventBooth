@@ -175,6 +175,17 @@ struct APIClient {
     }
 
     /// Printlog en crashmelding online zetten (alleen zichtbaar op de ontwikkelaarspagina)
+    /// Diagnose op afstand: status + nieuwe logregels; antwoord kan een opdracht bevatten (bijv. volledig logboek)
+    func sendStatus(_ body: [String: Any]) async throws -> [String: Any] {
+        var r = request("api/v1/status", method: "POST")
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.httpBody = try JSONSerialization.data(withJSONObject: body)
+        r.timeoutInterval = 20
+        let (data, resp) = try await Self.session.data(for: r)
+        try check(data, resp)
+        return (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+    }
+
     func uploadDevLog(printlog: String, crash: String?) async throws {
         var r = request("api/v1/devlog", method: "POST")
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")

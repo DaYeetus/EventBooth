@@ -180,7 +180,9 @@ final class LEDController: NSObject, ObservableObject {
         case none, idle(LEDSettings), countdown(LEDSettings), flash(LEDSettings), color(RGB)
     }
 
-    @Published private(set) var state: ConnectionState = .notPaired
+    @Published private(set) var state: ConnectionState = .notPaired {
+        didSet { if oldValue != state { PrintLog.shared.add("led", state.text) } }
+    }
     @Published private(set) var discovered: [DiscoveredLED] = []
     @Published private(set) var lastStatus: LEDStatus?
     @Published private(set) var deviceName: String?

@@ -178,6 +178,7 @@ class NetworkPrinter {
   /** Elke 20 s een kleine ping: houdt de printserver en het netwerk wakker. */
   startKeepWarm() {
     if (this.timer) return;
+    this.contact = this.contact || {};
     this.timer = setInterval(async () => {
       const s = this.store.get().print;
       if (s.mode !== 'network') return;
@@ -185,7 +186,7 @@ class NetworkPrinter {
         const t = (s.pinned || {})[url];
         if (!t) continue;
         const t0 = Date.now();
-        try { await ippExchange(t, 0x000b, '', null, { timeout: 5000 }); this.log('ping', t.ip + ' ok in ' + (Date.now() - t0) + ' ms'); }
+        try { await ippExchange(t, 0x000b, '', null, { timeout: 5000 }); this.contact[url] = Date.now(); this.log('ping', t.ip + ' ok in ' + (Date.now() - t0) + ' ms'); }
         catch (e) { this.log('ping', t.ip + ' MISLUKT: ' + e.message); }
       }
     }, 20000);

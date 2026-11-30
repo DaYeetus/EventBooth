@@ -7,6 +7,8 @@ final class PrintLog: @unchecked Sendable {
 
     private let lock = NSLock()
     private var lines: [String] = []
+    /// Volgnummer van de laatste regel (voor het doorsturen naar de website: alleen nieuwe regels)
+    private var seq = 0
     private let maxLines = 1500
     private let fileURL: URL = {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -44,10 +46,18 @@ final class PrintLog: @unchecked Sendable {
         let line = "\(stamp.string(from: Date()))  [\(tag)] \(text)"
         lock.lock()
         lines.append(line)
+        seq += 1
         if lines.count > maxLines { lines.removeFirst(lines.count - maxLines) }
         let snapshot = lines.count % 20 == 0 ? lines : nil
         lock.unlock()
         appendToFile(line, rewrite: snapshot)
+    }
+
+    /// Regels na volgnummer `after` (max. `limit`), plus het nieuwe volgnummer
+    func lines(after: Int, limit: Int = 400) -> (lines: [String], seq: Int) {
+        lock.lock(); defer { lock.unlock() }
+        let fresh = max(0, min(seq - after, lines.count))
+        return (Array(lines.suffix(fresh).suffix(limit)), seq)
     }
 
     var text: String {

@@ -29,6 +29,8 @@ Beheer openen: houd linksboven (of rechtsboven) **1,5 seconde** ingedrukt of tik
    Op de iPad: Beheer › Printers › *Printer van DSLR-laptop…*. Windows: sta in de firewall-melding **privénetwerken** toe
    (en zet het wifi-netwerk op Privé). De laptop moet aan blijven en de DSLR-app open.
 
+Diagnose op afstand: de app stuurt elke minuut zijn status, storingen en logboek naar de website (Apparaten › klik op de laptop).
+
 Afsluiten: knop **⏻ Afsluiten** rechtsboven in het beheer (2× klikken), of **Ctrl+Shift+Q** (Mac: **Cmd+Shift+Q**). Een draadloze knop/buzzer die als Spatie of Enter werkt, start ook een sessie.
 
 ## Bekend in deze eerste versie

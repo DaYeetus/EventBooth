@@ -300,6 +300,9 @@ final class UploadQueue: ObservableObject {
                     retryDelay = 5
                     refreshCount()
                 } catch {
+                    if lastError != error.localizedDescription {
+                        PrintLog.shared.add("upload", "mislukt: \(error.localizedDescription)")
+                    }
                     lastError = error.localizedDescription
                     let wait = retryDelay
                     retryDelay = min(retryDelay * 2, 120)

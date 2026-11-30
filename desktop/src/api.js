@@ -77,6 +77,12 @@ class API {
     });
   }
 
+  status(body) {
+    return this.request('api/v1/status', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), timeout: 20000
+    });
+  }
+
   devlog(text) {
     return this.request('api/v1/devlog', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ printlog: text })
