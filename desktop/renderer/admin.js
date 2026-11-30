@@ -36,7 +36,8 @@
     var entered = '';
     window.Booth.pauseLive();
     root.hidden = false;
-    root.innerHTML = '<div class="pin"><h1>Beheer</h1><div class="dots" id="pin-dots"></div><p class="err" id="pin-err"></p>' +
+    var pin = S.demo ? '0000' : (S.settings.adminPin || '1234');   // demostand: vaste pincode (staat in de hint)
+    root.innerHTML = '<div class="pin"><h1>Beheer</h1>' + (S.demo ? '<p class="demo-pin">Demo: pincode 0000</p>' : '') + '<div class="dots" id="pin-dots"></div><p class="err" id="pin-err"></p>' +
       '<div class="pad">' + [1, 2, 3, 4, 5, 6, 7, 8, 9, '×', 0, '⌫'].map(function (k) { return '<button data-k="' + k + '">' + k + '</button>'; }).join('') + '</div></div>';
     root.querySelectorAll('.pad button').forEach(function (b) {
       b.onclick = function () {
@@ -44,8 +45,8 @@
         if (k === '×') return close();
         if (k === '⌫') entered = entered.slice(0, -1); else entered += k;
         $('pin-dots').textContent = '•'.repeat(entered.length);
-        if (entered.length >= (S.settings.adminPin || '1234').length) {
-          if (entered === (S.settings.adminPin || '1234')) render();
+        if (entered.length >= pin.length) {
+          if (entered === pin) render();
           else { entered = ''; $('pin-dots').textContent = ''; $('pin-err').textContent = 'Verkeerde pincode'; }
         }
       };

@@ -4,6 +4,7 @@ import SwiftUI
 @MainActor
 struct PinView: View {
     let pin: String
+    var hint: String? = nil
     let completion: (Bool) -> Void
     @State private var entered = ""
     @State private var wrong = false
@@ -14,6 +15,9 @@ struct PinView: View {
         VStack(spacing: 26) {
             Text("Pincode beheer")
                 .font(.title.bold())
+            if let hint {
+                Text(hint).font(.headline).foregroundStyle(.orange)
+            }
             HStack(spacing: 16) {
                 ForEach(0..<max(pin.count, 4), id: \.self) { i in
                     Circle()

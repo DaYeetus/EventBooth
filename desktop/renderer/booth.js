@@ -20,6 +20,7 @@
     ['idle', 'shoot', 'busy', 'result', 'message'].forEach(function (s) { $(s).hidden = s !== id; });
     $('live').hidden = !(id === 'shoot' || (id === 'idle' && alwaysLive()));
     $('demo-badge').hidden = !(S && S.demo) || id === 'shoot' || id === 'busy';
+    $('demo-menu-hint').hidden = !(S && S.demo) || id === 'shoot' || id === 'busy' || id === 'result';
     if (S) $('demo-mail').textContent = S.contactEmail || '';
   }
   /** Geluiden: van het event (website) als die daar ingesteld zijn, anders die van deze laptop */
@@ -441,6 +442,7 @@
   window.pb.on('event:changed', function (s) {
     S = s;
     $('demo-badge').hidden = !S.demo || !$('shoot').hidden || !$('busy').hidden;
+    $('demo-menu-hint').hidden = !S.demo || !$('shoot').hidden || !$('busy').hidden || !$('result').hidden;
     $('demo-mail').textContent = S.contactEmail || '';
     if (!busy) { applyEvent(); if (!$('idle').hidden) enterIdle(); }
   });

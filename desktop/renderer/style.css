@@ -115,3 +115,12 @@ button { font: inherit; cursor: pointer; }
 body:has(#result:not([hidden])) #demo-badge { top: 2vh; bottom: auto; left: auto; right: 2vw; transform: none; padding: 6px 14px; }
 body:has(#result:not([hidden])) #demo-badge > :not(strong) { display: none; }
 body:has(#result:not([hidden])) #demo-badge strong { font-size: 15px; }
+
+/* Demostand: hint linksboven hoe je in het menu komt */
+#demo-menu-hint { position: fixed; left: 14px; top: 14px; z-index: 49; pointer-events: none; display: flex; gap: 10px; align-items: center;
+  background: rgba(0,0,0,.55); color: #fff; border: 1.5px solid rgba(240,140,0,.9); border-radius: 14px; padding: 9px 14px;
+  font: 500 13px/1.35 system-ui, sans-serif; }
+#demo-menu-hint[hidden] { display: none; }
+#demo-menu-hint strong { font-size: 14px; }
+#demo-menu-hint .ico { font-size: 20px; }
+.pin .demo-pin { color: #f0a020; font-weight: 700; margin: -6px 0 10px; }
