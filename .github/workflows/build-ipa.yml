@@ -8,6 +8,9 @@ on:
     branches: [main]      # en automatisch na elke nieuwe upload
     paths-ignore: ['desktop/**', '.github/workflows/build-desktop.yml']   # niet bij wijzigingen aan de DSLR-app
 
+permissions:
+  contents: write       # voor de download op de releasepagina "iPad-app (nieuwste)"
+
 jobs:
   build:
     runs-on: macos-26
@@ -41,8 +44,16 @@ jobs:
           zip -qry Photobooth.ipa Payload
           ls -la Photobooth.ipa
 
-      - name: .ipa beschikbaar maken om te downloaden
+      - name: .ipa op de releasepagina zetten (vaste downloadlink, telt niet mee voor de opslaglimiet)
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh release view ipad-nieuwste >/dev/null 2>&1 || gh release create ipad-nieuwste --title "iPad-app (nieuwste)" --notes "Altijd de nieuwste build van de iPad-app. Installeren met Sideloadly." --prerelease
+          gh release upload ipad-nieuwste Photobooth.ipa --clobber
+          gh release edit ipad-nieuwste --notes "Altijd de nieuwste build van de iPad-app (commit ${GITHUB_SHA::7}, $(date -u '+%d-%m-%Y %H:%M') UTC). Installeren met Sideloadly."
+
+      - name: .ipa ook bij deze run bewaren
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: Photobooth-ipa
           path: Photobooth.ipa
@@ -50,6 +61,7 @@ jobs:
 
       - name: Logbestand bewaren (ook als het misgaat)
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: bouwlog
