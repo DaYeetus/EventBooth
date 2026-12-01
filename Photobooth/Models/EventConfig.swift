@@ -63,6 +63,7 @@ struct EventSettings: Codable, Equatable {
     var boomerang: BoomerangSettings?
     var video: VideoSettings?
     var colors: BoothColors?        // kleuren op de iPad (ontbreekt bij oudere websiteversies)
+    var greenscreen: GreenScreenSettings?
 
     /// Soorten opnames die gasten kunnen kiezen (altijd minstens één)
     var enabledModes: [CaptureMode] {
@@ -276,5 +277,14 @@ enum PrinterProfile: String, CaseIterable, Identifiable {
         case .strip: return "Strips (2x6 / 2x2x6, met snijden)"
         case .photo: return "Foto 4x6 (zonder snijden)"
         }
+    }
+}
+
+
+extension EventConfig {
+    /// Greenscreen-achtergronden (in uploadvolgorde), alleen als greenscreen bij het event aan staat
+    var greenScreenBackgrounds: [AssetInfo] {
+        guard settings.greenscreen?.enabled == true else { return [] }
+        return assets.filter { $0.kind == "greenscreen" }.sorted { $0.id < $1.id }
     }
 }

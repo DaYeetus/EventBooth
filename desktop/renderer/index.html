@@ -10,7 +10,8 @@
   <!-- Live-beeld (tijdens het fotograferen, en op het startscherm als "live-beeld altijd aan" aan staat) -->
   <section id="live" class="screen" hidden>
     <video id="live-video" muted playsinline></video>
-    <img id="live-img" alt="" hidden>
+    <img id="live-img" alt="" hidden crossorigin="anonymous">
+    <canvas id="live-key" hidden></canvas>
     <div id="live-missing" hidden>Geen live-beeld van de camera</div>
   </section>
 
@@ -36,6 +37,13 @@
       <p>Houd linksboven 1,5 seconde ingedrukt (of tik er 5× snel) voor het beheer.</p>
       <button id="noevent-quit" type="button">⏻ App afsluiten</button>
     </div>
+  </section>
+
+  <!-- Greenscreen: achtergrond kiezen -->
+  <section id="choose-bg" class="screen" hidden>
+    <h1 id="choose-bg-title">Kies je achtergrond</h1>
+    <div id="choose-bg-grid"></div>
+    <p id="choose-bg-hint">Tik op een achtergrond, of druk op de knop als jouw favoriet oplicht</p>
   </section>
 
   <!-- Live view + aftellen -->
@@ -88,6 +96,7 @@
   <script src="vendor/layout-render.js"></script>
   <script src="vendor/qrcode.js"></script>
   <script src="vendor/template-detect.js"></script>
+  <script src="vendor/chroma.js"></script>
   <script src="led.js"></script>
   <script src="sounds.js"></script>
   <script src="booth.js"></script>

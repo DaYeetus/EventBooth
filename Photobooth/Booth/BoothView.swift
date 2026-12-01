@@ -21,6 +21,18 @@ struct BoothView: View {
                     .ignoresSafeArea()
                     .opacity(showsCamera ? 1 : 0)
 
+                // Greenscreen: live-beeld met de gekozen achtergrond over het camerabeeld
+                if showsCamera, let keyed = booth.liveKeyed {
+                    Image(decorative: keyed, scale: 1)
+                        .resizable()
+                        .scaledToFill()
+                        .scaleEffect(x: ev.settings.camera.mirrorPreview != ev.settings.camera.mirrorPhoto ? -1 : 1, y: 1)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .clipped()
+                        .ignoresSafeArea()
+                        .allowsHitTesting(false)
+                }
+
                 content(ev)
                     .transition(.opacity)
             } else {
@@ -99,6 +111,8 @@ struct BoothView: View {
                 .onTapGesture { booth.start() }
         case .chooseMode:
             ModePickerView(event: ev)
+        case .chooseBackground:
+            BackgroundPickerView(event: ev)
         case let .recording(label, detail, seconds):
             RecordingOverlay(label: label, detail: detail, seconds: seconds, color: ev.highlightColor) {
                 booth.stopRecording()

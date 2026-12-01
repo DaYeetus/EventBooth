@@ -17,7 +17,7 @@
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   function alwaysLive() { return !!(S && S.settings.camera.alwaysLive && ev()); }
   function show(id) {
-    ['idle', 'shoot', 'busy', 'result', 'message'].forEach(function (s) { $(s).hidden = s !== id; });
+    ['idle', 'choose-bg', 'shoot', 'busy', 'result', 'message'].forEach(function (s) { $(s).hidden = s !== id; });
     $('live').hidden = !(id === 'shoot' || (id === 'idle' && alwaysLive()));
     $('demo-badge').hidden = !(S && S.demo) || id === 'shoot' || id === 'busy';
     $('demo-menu-hint').hidden = !(S && S.demo) || id === 'shoot' || id === 'busy' || id === 'result';
@@ -111,7 +111,7 @@
     var useWebcam = c.capture === 'webcam' || c.live === 'webcam';
     var v = $('live-video'), img = $('live-img');
     $('live-missing').hidden = true;
-    v.style.transform = img.style.transform = liveTransform();
+    v.style.transform = img.style.transform = $('live-key').style.transform = liveTransform();
     if (useWebcam) {
       try {
         v.srcObject = await startWebcam();
@@ -129,6 +129,7 @@
 
   async function stopLive() {
     liveOn = false;
+    stopLiveKey();
     $('live-img').removeAttribute('src');
     var c = S.settings.camera;
     if (c.capture !== 'webcam' && c.live !== 'webcam') await window.pb.stopLive();
@@ -177,8 +178,96 @@
     if (mirror) ctx.scale(-1, 1);
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(img, -sw / 2, -sh / 2, sw, sh);
+    if (session && session.bg) {
+      // Greenscreen: groen vervangen door de gekozen achtergrond (sleutelkleur per sessie één keer meten)
+      var res = window.PBChroma.composite(cv, session.bg, set().greenscreen, { key: session.photoKey });
+      session.photoKey = res.key;
+      cv = res.canvas;
+    }
     var blob = await new Promise(function (r) { cv.toBlob(r, 'image/jpeg', 0.92); });
     return { blob: blob, url: URL.createObjectURL(blob) };
+  }
+
+  // ------------------------------------------------------------ greenscreen
+  /** Achtergronden van het event (in uploadvolgorde), alleen als greenscreen aan staat */
+  function gsBackgrounds() {
+    var e = ev(), g = e && e.settings.greenscreen;
+    if (!g || !g.enabled) return [];
+    return (e.assets || []).filter(function (a) { return a.kind === 'greenscreen' && S.event.assetUrl[a.id]; })
+      .sort(function (a, b) { return a.id - b.id; })
+      .map(function (a) { return S.event.assetUrl[a.id]; });
+  }
+
+  var chooser = null;   // { resolve, items, index, timer }
+  /** Keuzescherm: tikken kiest meteen; de knop kiest de oplichtende (licht om de beurt op) */
+  function chooseBackground(urls) {
+    return new Promise(function (resolve) {
+      var grid = $('choose-bg-grid');
+      grid.innerHTML = '';
+      grid.style.setProperty('--cols', urls.length <= 4 ? urls.length : urls.length <= 6 ? 3 : 4);
+      $('choose-bg-title').textContent = set().greenscreen.title || 'Kies je achtergrond';
+      var items = urls.map(function (u, i) {
+        var b = document.createElement('button');
+        b.type = 'button'; b.className = 'bg-opt';
+        b.innerHTML = '<img alt="" src="' + u + '"><span>' + (i + 1) + '</span>';
+        b.addEventListener('click', function (e) { e.stopPropagation(); done(i); });
+        grid.appendChild(b);
+        return b;
+      });
+      var idx = 0, last = Date.now();
+      function mark() { items.forEach(function (b, i) { b.classList.toggle('on', i === idx); }); }
+      mark();
+      var cycle = setInterval(function () { idx = (idx + 1) % items.length; mark(); }, 1800);
+      var timeout = setTimeout(function () { finishChoose(null); }, 45000);
+      function finishChoose(val) {
+        clearInterval(cycle); clearTimeout(timeout); chooser = null; resolve(val);
+      }
+      function done(i) {
+        clearInterval(cycle);
+        idx = i; mark();
+        items[i].classList.add('picked');
+        var img = new Image();
+        img.onload = function () { setTimeout(function () { finishChoose(img); }, 350); };
+        img.onerror = function () { finishChoose(null); };
+        img.src = urls[i];
+      }
+      chooser = { pick: function () { done(idx); }, last: last };
+      show('choose-bg');
+    });
+  }
+
+  // Live-beeld met vervangen achtergrond (verkleind, ± 15 beelden per seconde)
+  var liveKeyRun = 0;
+  function startLiveKey() {
+    var run = ++liveKeyRun, key = null, tmp = document.createElement('canvas'), canvas = $('live-key'), lastT = 0;
+    var gs = set().greenscreen;
+    canvas.hidden = false;
+    function frame(t) {
+      if (run !== liveKeyRun || !session || !session.bg) return;
+      requestAnimationFrame(frame);
+      if (t - lastT < 60) return;
+      lastT = t;
+      var v = $('live-video'), img = $('live-img');
+      var src = !v.hidden && v.videoWidth ? v : (!img.hidden && img.naturalWidth ? img : null);
+      if (!src) return;
+      var sw = src.videoWidth || src.naturalWidth, sh = src.videoHeight || src.naturalHeight;
+      var k = Math.min(1, 960 / Math.max(sw, sh));
+      try {
+        var res = window.PBChroma.composite(src, session.bg, gs, { width: Math.round(sw * k), height: Math.round(sh * k), key: key, target: canvas, _tmp: tmp });
+        key = res.key;
+        v.style.visibility = img.style.visibility = 'hidden';
+      } catch (e) {
+        // Beeld niet uit te lezen (bijv. geen toestemming): gewoon het normale live-beeld laten zien
+        log('greenscreen live: ' + e.message);
+        stopLiveKey();
+      }
+    }
+    requestAnimationFrame(frame);
+  }
+  function stopLiveKey() {
+    liveKeyRun++;
+    $('live-key').hidden = true;
+    $('live-video').style.visibility = $('live-img').style.visibility = '';
   }
 
   // ------------------------------------------------------------ aftellen
@@ -230,9 +319,17 @@
       if (S.settings.led.enabled && !window.PBLED.ready() && S.settings.led.deviceId) {
         window.PBLED.connect().catch(function (err) { log('LED: ' + err.message); });
       }
+      var bgs = gsBackgrounds();
+      if (bgs.length) {
+        var pick = await chooseBackground(bgs);
+        if (!pick) { busy = false; shooting = false; window.pb.setBusy(false); session = null; enterIdle(); return; }
+        session.bg = pick;
+        log('greenscreen-achtergrond gekozen');
+      }
       show('shoot');
       $('shot-preview').hidden = true;
       if (!liveOn) await startLive();
+      if (session.bg) startLiveKey();
       for (var n = 1; n <= total; n++) {
         await countdown(n, total);
         var shot = await flashAndCapture(n);
@@ -245,6 +342,7 @@
         await sleep(Math.max(800, (set().capture.between || 2) * 1000));
         $('shot-preview').hidden = true;
       }
+      stopLiveKey();
       if (!alwaysLive()) await stopLive();
       shooting = false;
       show('busy');
@@ -253,6 +351,7 @@
       showResult();
     } catch (err) {
       shooting = false;
+      stopLiveKey();
       log('MISLUKT: ' + err.message);
       if (!alwaysLive()) await stopLive().catch(function () {});
       $('message-text').textContent = 'Oeps, de camera deed het even niet. Probeer het nog eens!';
@@ -436,6 +535,7 @@
     var hit = t.code ? (e.code === t.code || (!!t.key && e.key === t.key)) : (e.key === ' ' || e.key === 'Enter');
     if (!hit) return;
     e.preventDefault();
+    if (chooser && !$('choose-bg').hidden) { chooser.pick(); return; }
     if (!$('idle').hidden) startSession();
   });
 

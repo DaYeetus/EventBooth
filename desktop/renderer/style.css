@@ -124,3 +124,16 @@ body:has(#result:not([hidden])) #demo-badge strong { font-size: 15px; }
 #demo-menu-hint strong { font-size: 14px; }
 #demo-menu-hint .ico { font-size: 20px; }
 .pin .demo-pin { color: #f0a020; font-weight: 700; margin: -6px 0 10px; }
+
+/* Greenscreen: achtergrond kiezen */
+#live-key { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+#choose-bg { background: var(--bg, #000); color: var(--text, #fff); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3vh; padding: 4vh 4vw; }
+#choose-bg[hidden] { display: none; }
+#choose-bg h1 { font-size: 5vh; margin: 0; text-align: center; }
+#choose-bg-hint { font-size: 2.2vh; opacity: .75; margin: 0; text-align: center; }
+#choose-bg-grid { display: grid; grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); gap: 2.2vh; width: min(100%, 150vh); max-height: 72vh; overflow: auto; padding: 1vh; }
+.bg-opt { position: relative; padding: 0; border: 0.6vh solid transparent; border-radius: 2vh; overflow: hidden; background: #222; cursor: pointer; aspect-ratio: 3 / 2; transition: transform .25s ease, border-color .25s ease, box-shadow .25s ease; }
+.bg-opt img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.bg-opt span { position: absolute; left: 1vh; top: 1vh; background: rgba(0,0,0,.6); color: #fff; font-weight: 700; font-size: 2vh; min-width: 3.6vh; height: 3.6vh; border-radius: 1.8vh; display: grid; place-items: center; }
+.bg-opt.on { border-color: var(--hl, #e8336d); transform: scale(1.04); box-shadow: 0 0 0 0.4vh rgba(255,255,255,.35), 0 1vh 3vh rgba(0,0,0,.5); }
+.bg-opt.picked { transform: scale(1.1); }

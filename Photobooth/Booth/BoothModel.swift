@@ -13,6 +13,7 @@ final class BoothModel: ObservableObject {
         case flash(shot: Int, total: Int)
         case shotPreview(shot: Int, total: Int)
         case chooseMode                       // gast kiest Foto / GIF / Boomerang / Video
+        case chooseBackground                 // greenscreen: gast kiest een achtergrond
         case recording(label: String, detail: String?, seconds: Int?)
         case processing
         case result
@@ -54,6 +55,12 @@ final class BoothModel: ObservableObject {
     @Published var showQR = false
     @Published private(set) var askPresence = false
     @Published private(set) var presenceCountdown = 0
+    /// Greenscreen: voorbeeldjes om uit te kiezen, en het live-beeld met de gekozen achtergrond
+    @Published private(set) var backgroundChoices: [UIImage] = []
+    @Published private(set) var liveKeyed: CGImage?
+    private var chosenBackground: UIImage?
+    private var pendingMode: CaptureMode?
+    private var liveKeyRun = 0
 
     let settings: AppSettings
     let store: EventStore
@@ -88,6 +95,11 @@ final class BoothModel: ObservableObject {
     func enterIdle() {
         watchTask?.cancel()
         watchTask = nil
+        chosenBackground = nil
+        pendingMode = nil
+        backgroundChoices = []
+        liveKeyed = nil
+        liveKeyRun += 1
         phase = .idle
         result = nil
         lastShot = nil
@@ -126,6 +138,24 @@ final class BoothModel: ObservableObject {
 
     private func begin(_ mode: CaptureMode, _ ev: EventConfig) {
         guard task == nil else { return }
+        // Greenscreen: eerst een achtergrond laten kiezen (niet bij video)
+        let bgs = ev.greenScreenBackgrounds
+        if chosenBackground == nil, mode != .video, !bgs.isEmpty {
+            let thumbs = bgs.compactMap { store.image(asset: $0.id)?.preparingThumbnail(of: CGSize(width: 720, height: 480)) }
+            if !thumbs.isEmpty {
+                pendingMode = mode
+                backgroundChoices = thumbs
+                phase = .chooseBackground
+                let id = UUID()
+                runId = id
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(nanoseconds: 45_000_000_000)
+                    guard let self, self.runId == id, self.phase == .chooseBackground else { return }
+                    self.enterIdle()
+                }
+                return
+            }
+        }
         printer.prepare()      // printer alvast wakker maken terwijl de foto's gemaakt worden
         let id = UUID()
         runId = id
@@ -137,6 +167,37 @@ final class BoothModel: ObservableObject {
             }
             if self?.runId == id { self?.task = nil }
         }
+    }
+
+    /// Greenscreen: gast tikt een achtergrond aan
+    func chooseBackground(_ index: Int) {
+        guard phase == .chooseBackground, let ev = store.current, let mode = pendingMode else { return }
+        let bgs = ev.greenScreenBackgrounds
+        guard bgs.indices.contains(index), let img = store.image(asset: bgs[index].id) else { return }
+        chosenBackground = img
+        backgroundChoices = []
+        PrintLog.shared.add("booth", "greenscreen-achtergrond \(index + 1) gekozen")
+        begin(mode, ev)
+    }
+
+    /// Live-beeld met de gekozen achtergrond tonen (tijdens het aftellen)
+    private func startLiveKey(_ ev: EventConfig) {
+        guard let bg = chosenBackground, let gs = ev.settings.greenscreen else { return }
+        liveKeyRun += 1
+        let run = liveKeyRun
+        let keyer = LiveKeyer(background: bg, settings: gs) { [weak self] cg in
+            Task { @MainActor in
+                guard let self, self.liveKeyRun == run else { return }
+                self.liveKeyed = cg
+            }
+        }
+        camera.startStream(to: keyer)
+    }
+
+    private func stopLiveKey() {
+        liveKeyRun += 1
+        camera.stopStream()
+        liveKeyed = nil
     }
 
     /// Stopknop tijdens een video-opname
@@ -251,6 +312,8 @@ final class BoothModel: ObservableObject {
         let takenAt = Date()
 
         led.countdown(s.led)
+        startLiveKey(ev)
+        var gsKey: SIMD3<Float>?
         for shot in 1...total {
             let next = s.capture.countdownNext ?? 0
             let secs = shot > 1 && next > 0 ? next : s.capture.countdown
@@ -272,9 +335,18 @@ final class BoothModel: ObservableObject {
             _ = await pause(max(0.05, hold * 0.5 - 0.15))
             led.countdown(s.led)
 
-            guard let image else {
+            guard var image else {
+                stopLiveKey()
                 await show(message: "De foto mislukte. Probeer het nog een keer!")
                 return
+            }
+            if let bg = chosenBackground, let gs = s.greenscreen {
+                // Greenscreen: groen vervangen (sleutelkleur één keer per sessie meten)
+                let (keyed, k) = await Task.detached(priority: .userInitiated) { [image, gsKey] in
+                    GreenScreen.apply(image, background: bg, settings: gs, key: gsKey)
+                }.value
+                image = keyed
+                gsKey = k
             }
             photos.append(image)
             lastShot = image
@@ -282,6 +354,7 @@ final class BoothModel: ObservableObject {
             guard await pause(Double(s.capture.between)) else { return }
         }
 
+        stopLiveKey()
         phase = .processing
         led.startIdle(s.led)
 
@@ -342,11 +415,15 @@ final class BoothModel: ObservableObject {
         let audioTask = wantsAudio ? Task { await camera.setAudio(true) } : nil
 
         led.countdown(s.led)
+        startLiveKey(ev)
         for value in stride(from: s.capture.countdown, through: 1, by: -1) {
             phase = .countdown(shot: 1, total: 1, value: value)
-            guard await pause(1) else { await cleanUpAudio(wantsAudio); return }
+            guard await pause(1) else { stopLiveKey(); await cleanUpAudio(wantsAudio); return }
         }
+        if chosenBackground != nil { stopLiveKey() }   // de opname neemt de camerastroom over
         led.flashOn(s.led)   // de ring als lamp aan tijdens de opname
+        let gsBackground = chosenBackground
+        let gsSettings = s.greenscreen
 
         let token = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
         let overlay = store.image(asset: s.modes?.overlayAsset)
@@ -371,7 +448,10 @@ final class BoothModel: ObservableObject {
             guard !Task.isCancelled else { return }
             guard !raw.isEmpty else { await show(message: "De opname mislukte. Probeer het nog een keer!"); return }
             phase = .processing
-            let composed = await Task.detached(priority: .userInitiated) { MotionRenderer.compose(raw, overlay: overlay) }.value
+            let composed = await Task.detached(priority: .userInitiated) { () -> [CGImage] in
+                let frames = (gsBackground != nil && gsSettings != nil) ? GreenScreen.apply(frames: raw, background: gsBackground!, settings: gsSettings!) : raw
+                return MotionRenderer.compose(frames, overlay: overlay)
+            }.value
             mediaData = await Task.detached(priority: .userInitiated) { MotionRenderer.gif(composed, frameDelay: gifDelay) }.value
             gifFrames = composed.map { UIImage(cgImage: $0) }
             posterImage = composed.first
@@ -384,7 +464,10 @@ final class BoothModel: ObservableObject {
             guard !Task.isCancelled else { return }
             guard raw.count > 2 else { await show(message: "De opname mislukte. Probeer het nog een keer!"); return }
             phase = .processing
-            let composed = await Task.detached(priority: .userInitiated) { MotionRenderer.compose(raw, overlay: overlay) }.value
+            let composed = await Task.detached(priority: .userInitiated) { () -> [CGImage] in
+                let frames = (gsBackground != nil && gsSettings != nil) ? GreenScreen.apply(frames: raw, background: gsBackground!, settings: gsSettings!) : raw
+                return MotionRenderer.compose(frames, overlay: overlay)
+            }.value
             let url = tmp.appendingPathComponent("boomerang-\(token).mp4")
             do {
                 try await MotionRenderer.boomerang(composed, to: url)

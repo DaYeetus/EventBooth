@@ -27,7 +27,7 @@ class API {
   headers(extra) {
     const s = this.store.get();
     return Object.assign({ Authorization: 'Bearer ' + s.deviceKey.trim(), Accept: 'application/json',
-      'User-Agent': 'PhotoboothDSLR/0.5', 'X-Install-Id': s.installId, 'X-Install-Name': this.installName() }, extra || {});
+      'User-Agent': 'PhotoboothDSLR/0.6', 'X-Install-Id': s.installId, 'X-Install-Name': this.installName() }, extra || {});
   }
 
   async request(p, opts = {}) {

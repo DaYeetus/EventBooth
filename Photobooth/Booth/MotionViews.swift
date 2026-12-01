@@ -57,6 +57,72 @@ struct ModePickerView: View {
     }
 }
 
+/// Greenscreen: gast kiest een achtergrond
+@MainActor
+struct BackgroundPickerView: View {
+    let event: EventConfig
+    @EnvironmentObject var booth: BoothModel
+    @EnvironmentObject var store: EventStore
+    @State private var picked: Int?
+
+    var body: some View {
+        let items = booth.backgroundChoices
+        let cols = items.count <= 4 ? max(1, items.count) : (items.count <= 6 ? 3 : 4)
+        VStack(spacing: 32) {
+            Text(event.settings.greenscreen?.title ?? "Kies je achtergrond")
+                .font(.system(size: 54, weight: .heavy, design: .rounded))
+                .foregroundStyle(.white)
+                .multilineTextAlignment(.center)
+                .shadow(color: .black.opacity(0.4), radius: 10)
+            ScrollView {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 22), count: cols), spacing: 22) {
+                    ForEach(items.indices, id: \.self) { i in
+                        Button {
+                            guard picked == nil else { return }
+                            picked = i
+                            Task { @MainActor in
+                                try? await Task.sleep(nanoseconds: 250_000_000)
+                                booth.chooseBackground(i)
+                                picked = nil
+                            }
+                        } label: {
+                            Image(uiImage: items[i])
+                                .resizable()
+                                .aspectRatio(3 / 2, contentMode: .fill)
+                                .frame(maxWidth: .infinity)
+                                .clipShape(RoundedRectangle(cornerRadius: 22))
+                                .overlay(RoundedRectangle(cornerRadius: 22).stroke(picked == i ? event.highlightColor : .white.opacity(0.25), lineWidth: picked == i ? 8 : 2))
+                                .scaleEffect(picked == i ? 1.06 : 1)
+                                .shadow(color: .black.opacity(0.35), radius: 14, y: 6)
+                                .animation(.easeOut(duration: 0.2), value: picked)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 40)
+                .padding(.vertical, 10)
+            }
+            .frame(maxHeight: 640)
+            Button("Terug") { booth.cancelSession() }
+                .font(.system(size: 24, weight: .semibold, design: .rounded))
+                .foregroundStyle(.white.opacity(0.85))
+                .buttonStyle(.plain)
+        }
+        .padding(.vertical, 30)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            ZStack {
+                Color(hex: event.settings.start.backgroundColor)
+                if let bg = store.image(asset: event.settings.start.backgroundAsset) {
+                    Image(uiImage: bg).resizable().scaledToFill()
+                }
+                Color.black.opacity(0.55)
+            }
+            .ignoresSafeArea()
+        }
+    }
+}
+
 /// Over het camerabeeld tijdens een GIF-, boomerang- of video-opname
 @MainActor
 struct RecordingOverlay: View {
