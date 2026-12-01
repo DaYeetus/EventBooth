@@ -113,6 +113,8 @@ struct BoothView: View {
             ModePickerView(event: ev)
         case .chooseBackground:
             BackgroundPickerView(event: ev)
+        case .chooseFilter:
+            FilterPickerView(event: ev)
         case let .recording(label, detail, seconds):
             RecordingOverlay(label: label, detail: detail, seconds: seconds, color: ev.highlightColor) {
                 booth.stopRecording()

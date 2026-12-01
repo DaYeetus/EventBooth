@@ -163,18 +163,22 @@ enum GreenScreen {
     }
 }
 
-/// Live-beeld met vervangen achtergrond (verkleind, ± 15 beelden per seconde)
+/// Live-beeld met effecten: vervangen achtergrond en/of gezichtsfilter (verkleind, ± 15 beelden per seconde)
 final class LiveKeyer: FrameSink {
-    private let background: CIImage
+    private let background: CIImage?
     private let settings: GreenScreenSettings
+    private let filter: String?
     private let onFrame: (CGImage) -> Void
     private var key: SIMD3<Float>?
     private var last = Date.distantPast
     private var cachedBg: (CGRect, CIImage)?
+    private var faces: [FaceFilters.Face] = []
+    private var frameNo = 0
 
-    init(background: UIImage, settings: GreenScreenSettings, onFrame: @escaping (CGImage) -> Void) {
-        self.background = GreenScreen.ciImage(background) ?? CIImage(color: .black)
-        self.settings = settings
+    init(background: UIImage?, settings: GreenScreenSettings?, filter: String?, onFrame: @escaping (CGImage) -> Void) {
+        self.background = background.flatMap { GreenScreen.ciImage($0) }
+        self.settings = settings ?? GreenScreenSettings()
+        self.filter = (filter?.isEmpty ?? true) ? nil : filter
         self.onFrame = onFrame
     }
 
@@ -188,16 +192,27 @@ final class LiveKeyer: FrameSink {
             img = img.transformed(by: CGAffineTransform(scaleX: s, y: s))
         }
         img = img.transformed(by: CGAffineTransform(translationX: -img.extent.minX, y: -img.extent.minY))
-        // Achtergrond één keer op maat maken (scheelt rekenwerk per beeld)
-        let bg: CIImage
-        if let c = cachedBg, c.0 == img.extent { bg = c.1 } else {
-            let scaled = GreenScreen.cover(background, in: img.extent)
-            let cg = GreenScreen.context.createCGImage(scaled, from: img.extent)
-            bg = cg.map { CIImage(cgImage: $0) } ?? scaled
-            cachedBg = (img.extent, bg)
+        var out = img
+        if let background {
+            // Achtergrond één keer op maat maken (scheelt rekenwerk per beeld)
+            let bg: CIImage
+            if let c = cachedBg, c.0 == img.extent { bg = c.1 } else {
+                let scaled = GreenScreen.cover(background, in: img.extent)
+                let cg = GreenScreen.context.createCGImage(scaled, from: img.extent)
+                bg = cg.map { CIImage(cgImage: $0) } ?? scaled
+                cachedBg = (img.extent, bg)
+            }
+            let (o, k) = GreenScreen.composite(img, background: bg, settings: settings, key: key)
+            key = k
+            out = o
         }
-        let (out, k) = GreenScreen.composite(img, background: bg, settings: settings, key: key)
-        key = k
-        if let cg = GreenScreen.context.createCGImage(out, from: img.extent) { onFrame(cg) }
+        guard var cg = GreenScreen.context.createCGImage(out, from: img.extent) else { return }
+        if let filter {
+            // Gezichten om het andere beeld zoeken; tussendoor de vorige plek gebruiken
+            frameNo += 1
+            if frameNo % 2 == 1 { faces = FaceFilters.detect(cg) }
+            cg = FaceFilters.apply(filter, to: cg, faces: faces)
+        }
+        onFrame(cg)
     }
 }

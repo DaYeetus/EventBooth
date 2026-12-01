@@ -1,0 +1,232 @@
+[
+ {
+  "id": "hond",
+  "name": "Hondje",
+  "parts": [
+   {
+    "img": "hond_oren.png",
+    "anchor": "forehead",
+    "width": 3.9,
+    "pivot": [
+     0.5,
+     0.22
+    ],
+    "up": 0.45
+   },
+   {
+    "img": "hond_neus.png",
+    "anchor": "nose",
+    "width": 1.05,
+    "pivot": [
+     0.5,
+     0.4
+    ],
+    "up": 0.0
+   },
+   {
+    "img": "hond_tong.png",
+    "anchor": "mouth",
+    "width": 0.55,
+    "pivot": [
+     0.5,
+     0.1
+    ],
+    "up": 0.0
+   }
+  ]
+ },
+ {
+  "id": "kat",
+  "name": "Poesje",
+  "parts": [
+   {
+    "img": "kat_oren.png",
+    "anchor": "head",
+    "width": 3.0,
+    "pivot": [
+     0.5,
+     0.85
+    ],
+    "up": -0.1
+   },
+   {
+    "img": "kat_neus.png",
+    "anchor": "nose",
+    "width": 2.7,
+    "pivot": [
+     0.5,
+     0.5
+    ],
+    "up": 0.0
+   }
+  ]
+ },
+ {
+  "id": "konijn",
+  "name": "Konijntje",
+  "parts": [
+   {
+    "img": "konijn_oren.png",
+    "anchor": "head",
+    "width": 2.0,
+    "pivot": [
+     0.5,
+     0.93
+    ],
+    "up": -0.15
+   },
+   {
+    "img": "konijn_neus.png",
+    "anchor": "nose",
+    "width": 2.6,
+    "pivot": [
+     0.5,
+     0.5
+    ],
+    "up": 0.0
+   },
+   {
+    "img": "konijn_tanden.png",
+    "anchor": "mouth",
+    "width": 0.5,
+    "pivot": [
+     0.5,
+     0.15
+    ],
+    "up": 0.0
+   }
+  ]
+ },
+ {
+  "id": "beer",
+  "name": "Beertje",
+  "parts": [
+   {
+    "img": "beer_oren.png",
+    "anchor": "head",
+    "width": 3.4,
+    "pivot": [
+     0.5,
+     0.75
+    ],
+    "up": -0.1
+   },
+   {
+    "img": "beer_snuit.png",
+    "anchor": "nose",
+    "width": 1.35,
+    "pivot": [
+     0.5,
+     0.45
+    ],
+    "up": 0.0
+   }
+  ]
+ },
+ {
+  "id": "muis",
+  "name": "Muisje",
+  "parts": [
+   {
+    "img": "muis_oren.png",
+    "anchor": "head",
+    "width": 3.9,
+    "pivot": [
+     0.5,
+     0.75
+    ],
+    "up": -0.1
+   },
+   {
+    "img": "muis_neus.png",
+    "anchor": "nose",
+    "width": 2.6,
+    "pivot": [
+     0.5,
+     0.53
+    ],
+    "up": 0.0
+   }
+  ]
+ },
+ {
+  "id": "eenhoorn",
+  "name": "Eenhoorn",
+  "parts": [
+   {
+    "img": "eenhoorn.png",
+    "anchor": "forehead",
+    "width": 2.6,
+    "pivot": [
+     0.5,
+     0.85
+    ],
+    "up": 0.25
+   }
+  ]
+ },
+ {
+  "id": "kroon",
+  "name": "Kroon",
+  "parts": [
+   {
+    "img": "kroon.png",
+    "anchor": "head",
+    "width": 2.4,
+    "pivot": [
+     0.5,
+     0.92
+    ],
+    "up": -0.05
+   }
+  ]
+ },
+ {
+  "id": "feesthoed",
+  "name": "Feesthoedje",
+  "parts": [
+   {
+    "img": "feesthoed.png",
+    "anchor": "head",
+    "width": 1.6,
+    "pivot": [
+     0.5,
+     0.95
+    ],
+    "up": -0.1
+   }
+  ]
+ },
+ {
+  "id": "bloemenkrans",
+  "name": "Bloemenkrans",
+  "parts": [
+   {
+    "img": "bloemenkrans.png",
+    "anchor": "forehead",
+    "width": 3.4,
+    "pivot": [
+     0.5,
+     0.6
+    ],
+    "up": 0.25
+   }
+  ]
+ },
+ {
+  "id": "hartjesbril",
+  "name": "Hartjesbril",
+  "parts": [
+   {
+    "img": "hartjesbril.png",
+    "anchor": "eyes",
+    "width": 2.75,
+    "pivot": [
+     0.5,
+     0.4
+    ],
+    "up": 0.0
+   }
+  ]
+ }
+]

@@ -64,6 +64,7 @@ struct EventSettings: Codable, Equatable {
     var video: VideoSettings?
     var colors: BoothColors?        // kleuren op de iPad (ontbreekt bij oudere websiteversies)
     var greenscreen: GreenScreenSettings?
+    var facefilters: FaceFilterSettings?
 
     /// Soorten opnames die gasten kunnen kiezen (altijd minstens één)
     var enabledModes: [CaptureMode] {

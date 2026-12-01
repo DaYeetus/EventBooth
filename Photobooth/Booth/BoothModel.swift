@@ -14,6 +14,7 @@ final class BoothModel: ObservableObject {
         case shotPreview(shot: Int, total: Int)
         case chooseMode                       // gast kiest Foto / GIF / Boomerang / Video
         case chooseBackground                 // greenscreen: gast kiest een achtergrond
+        case chooseFilter                     // gezichtsfilter kiezen
         case recording(label: String, detail: String?, seconds: Int?)
         case processing
         case result
@@ -59,6 +60,10 @@ final class BoothModel: ObservableObject {
     @Published private(set) var backgroundChoices: [UIImage] = []
     @Published private(set) var liveKeyed: CGImage?
     private var chosenBackground: UIImage?
+    /// Gezichtsfilter: keuzes (id "" = geen filter) en de gekozen
+    struct FilterChoice: Identifiable { let id: String; let name: String; let thumb: UIImage? }
+    @Published private(set) var filterChoices: [FilterChoice] = []
+    private var chosenFilter: String?          // nil = nog niet gekozen, "" = geen filter
     private var pendingMode: CaptureMode?
     private var liveKeyRun = 0
 
@@ -96,6 +101,8 @@ final class BoothModel: ObservableObject {
         watchTask?.cancel()
         watchTask = nil
         chosenBackground = nil
+        chosenFilter = nil
+        filterChoices = []
         pendingMode = nil
         backgroundChoices = []
         liveKeyed = nil
@@ -156,6 +163,24 @@ final class BoothModel: ObservableObject {
                 return
             }
         }
+        // Gezichtsfilter laten kiezen (niet bij video)
+        let filters = FaceFilters.choices(ev.settings.facefilters)
+        if chosenFilter == nil, mode != .video, !filters.isEmpty {
+            var list: [FilterChoice] = []
+            if ev.settings.facefilters?.allowNone ?? true { list.append(FilterChoice(id: "", name: "Geen filter", thumb: FaceFilters.thumbnail(""))) }
+            list += filters.map { FilterChoice(id: $0.id, name: $0.name, thumb: FaceFilters.thumbnail($0.id)) }
+            pendingMode = mode
+            filterChoices = list
+            phase = .chooseFilter
+            let id = UUID()
+            runId = id
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 45_000_000_000)
+                guard let self, self.runId == id, self.phase == .chooseFilter else { return }
+                self.enterIdle()
+            }
+            return
+        }
         printer.prepare()      // printer alvast wakker maken terwijl de foto's gemaakt worden
         let id = UUID()
         runId = id
@@ -180,12 +205,23 @@ final class BoothModel: ObservableObject {
         begin(mode, ev)
     }
 
-    /// Live-beeld met de gekozen achtergrond tonen (tijdens het aftellen)
+    /// Gezichtsfilter: gast tikt een filter aan ("" = geen filter)
+    func chooseFilter(_ id: String) {
+        guard phase == .chooseFilter, let ev = store.current, let mode = pendingMode else { return }
+        chosenFilter = id
+        filterChoices = []
+        PrintLog.shared.add("booth", "gezichtsfilter: \(id.isEmpty ? "geen" : id)")
+        begin(mode, ev)
+    }
+
+    private var activeFilter: String? { (chosenFilter?.isEmpty ?? true) ? nil : chosenFilter }
+
+    /// Live-beeld met de gekozen achtergrond en/of het filter tonen (tijdens het aftellen)
     private func startLiveKey(_ ev: EventConfig) {
-        guard let bg = chosenBackground, let gs = ev.settings.greenscreen else { return }
+        guard chosenBackground != nil || activeFilter != nil else { return }
         liveKeyRun += 1
         let run = liveKeyRun
-        let keyer = LiveKeyer(background: bg, settings: gs) { [weak self] cg in
+        let keyer = LiveKeyer(background: chosenBackground, settings: ev.settings.greenscreen, filter: activeFilter) { [weak self] cg in
             Task { @MainActor in
                 guard let self, self.liveKeyRun == run else { return }
                 self.liveKeyed = cg
@@ -348,6 +384,9 @@ final class BoothModel: ObservableObject {
                 image = keyed
                 gsKey = k
             }
+            if let filter = activeFilter {
+                image = await Task.detached(priority: .userInitiated) { [image] in FaceFilters.apply(filter, to: image) }.value
+            }
             photos.append(image)
             lastShot = image
             phase = .shotPreview(shot: shot, total: total)
@@ -420,10 +459,11 @@ final class BoothModel: ObservableObject {
             phase = .countdown(shot: 1, total: 1, value: value)
             guard await pause(1) else { stopLiveKey(); await cleanUpAudio(wantsAudio); return }
         }
-        if chosenBackground != nil { stopLiveKey() }   // de opname neemt de camerastroom over
+        if chosenBackground != nil || activeFilter != nil { stopLiveKey() }   // de opname neemt de camerastroom over
         led.flashOn(s.led)   // de ring als lamp aan tijdens de opname
         let gsBackground = chosenBackground
         let gsSettings = s.greenscreen
+        let faceFilter = activeFilter
 
         let token = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
         let overlay = store.image(asset: s.modes?.overlayAsset)
@@ -449,7 +489,8 @@ final class BoothModel: ObservableObject {
             guard !raw.isEmpty else { await show(message: "De opname mislukte. Probeer het nog een keer!"); return }
             phase = .processing
             let composed = await Task.detached(priority: .userInitiated) { () -> [CGImage] in
-                let frames = (gsBackground != nil && gsSettings != nil) ? GreenScreen.apply(frames: raw, background: gsBackground!, settings: gsSettings!) : raw
+                var frames = (gsBackground != nil && gsSettings != nil) ? GreenScreen.apply(frames: raw, background: gsBackground!, settings: gsSettings!) : raw
+                if let faceFilter { frames = FaceFilters.apply(faceFilter, frames: frames) }
                 return MotionRenderer.compose(frames, overlay: overlay)
             }.value
             mediaData = await Task.detached(priority: .userInitiated) { MotionRenderer.gif(composed, frameDelay: gifDelay) }.value
@@ -465,7 +506,8 @@ final class BoothModel: ObservableObject {
             guard raw.count > 2 else { await show(message: "De opname mislukte. Probeer het nog een keer!"); return }
             phase = .processing
             let composed = await Task.detached(priority: .userInitiated) { () -> [CGImage] in
-                let frames = (gsBackground != nil && gsSettings != nil) ? GreenScreen.apply(frames: raw, background: gsBackground!, settings: gsSettings!) : raw
+                var frames = (gsBackground != nil && gsSettings != nil) ? GreenScreen.apply(frames: raw, background: gsBackground!, settings: gsSettings!) : raw
+                if let faceFilter { frames = FaceFilters.apply(faceFilter, frames: frames) }
                 return MotionRenderer.compose(frames, overlay: overlay)
             }.value
             let url = tmp.appendingPathComponent("boomerang-\(token).mp4")

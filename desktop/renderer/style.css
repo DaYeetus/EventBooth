@@ -137,3 +137,7 @@ body:has(#result:not([hidden])) #demo-badge strong { font-size: 15px; }
 .bg-opt span { position: absolute; left: 1vh; top: 1vh; background: rgba(0,0,0,.6); color: #fff; font-weight: 700; font-size: 2vh; min-width: 3.6vh; height: 3.6vh; border-radius: 1.8vh; display: grid; place-items: center; }
 .bg-opt.on { border-color: var(--hl, #e8336d); transform: scale(1.04); box-shadow: 0 0 0 0.4vh rgba(255,255,255,.35), 0 1vh 3vh rgba(0,0,0,.5); }
 .bg-opt.picked { transform: scale(1.1); }
+
+/* Filterkeuze: vierkante tegels met naam */
+#choose-bg-grid.square .bg-opt { aspect-ratio: 1 / 1; background: #fff; }
+.bg-opt em { position: absolute; left: 0; right: 0; bottom: 0; padding: 1vh; background: linear-gradient(transparent, rgba(0,0,0,.65)); color: #fff; font-style: normal; font-weight: 700; font-size: 2.2vh; text-align: center; }

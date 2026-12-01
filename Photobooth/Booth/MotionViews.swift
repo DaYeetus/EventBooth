@@ -123,6 +123,78 @@ struct BackgroundPickerView: View {
     }
 }
 
+/// Gezichtsfilter kiezen
+@MainActor
+struct FilterPickerView: View {
+    let event: EventConfig
+    @EnvironmentObject var booth: BoothModel
+    @EnvironmentObject var store: EventStore
+    @State private var picked: String?
+
+    var body: some View {
+        let items = booth.filterChoices
+        let cols = items.count <= 4 ? max(1, items.count) : (items.count <= 8 ? 4 : 5)
+        VStack(spacing: 28) {
+            Text(event.settings.facefilters?.title ?? "Kies je filter")
+                .font(.system(size: 54, weight: .heavy, design: .rounded))
+                .foregroundStyle(.white)
+                .multilineTextAlignment(.center)
+                .shadow(color: .black.opacity(0.4), radius: 10)
+            ScrollView {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 20), count: cols), spacing: 20) {
+                    ForEach(items) { item in
+                        Button {
+                            guard picked == nil else { return }
+                            picked = item.id
+                            Task { @MainActor in
+                                try? await Task.sleep(nanoseconds: 250_000_000)
+                                booth.chooseFilter(item.id)
+                                picked = nil
+                            }
+                        } label: {
+                            VStack(spacing: 8) {
+                                Group {
+                                    if let t = item.thumb { Image(uiImage: t).resizable().scaledToFit() } else { Color.white.opacity(0.2) }
+                                }
+                                .aspectRatio(1, contentMode: .fit)
+                                .clipShape(RoundedRectangle(cornerRadius: 22))
+                                Text(item.name)
+                                    .font(.system(size: 22, weight: .bold, design: .rounded))
+                                    .foregroundStyle(.white)
+                            }
+                            .padding(8)
+                            .background(RoundedRectangle(cornerRadius: 26).fill(.white.opacity(picked == item.id ? 0.3 : 0.08)))
+                            .overlay(RoundedRectangle(cornerRadius: 26).stroke(picked == item.id ? event.highlightColor : .clear, lineWidth: 6))
+                            .scaleEffect(picked == item.id ? 1.06 : 1)
+                            .animation(.easeOut(duration: 0.2), value: picked)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 40)
+                .padding(.vertical, 10)
+            }
+            .frame(maxHeight: 700)
+            Button("Terug") { booth.cancelSession() }
+                .font(.system(size: 24, weight: .semibold, design: .rounded))
+                .foregroundStyle(.white.opacity(0.85))
+                .buttonStyle(.plain)
+        }
+        .padding(.vertical, 30)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            ZStack {
+                Color(hex: event.settings.start.backgroundColor)
+                if let bg = store.image(asset: event.settings.start.backgroundAsset) {
+                    Image(uiImage: bg).resizable().scaledToFill()
+                }
+                Color.black.opacity(0.55)
+            }
+            .ignoresSafeArea()
+        }
+    }
+}
+
 /// Over het camerabeeld tijdens een GIF-, boomerang- of video-opname
 @MainActor
 struct RecordingOverlay: View {

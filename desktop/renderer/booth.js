@@ -184,6 +184,17 @@
       session.photoKey = res.key;
       cv = res.canvas;
     }
+    if (session && session.filter) {
+      // Gezichtsfilter: gezichten zoeken op een verkleinde kopie, filter op volle grootte tekenen
+      try {
+        var dk = Math.min(1, 1280 / Math.max(cv.width, cv.height));
+        var small = document.createElement('canvas'); small.width = Math.round(cv.width * dk); small.height = Math.round(cv.height * dk);
+        small.getContext('2d').drawImage(cv, 0, 0, small.width, small.height);
+        var faces = await window.PBFaceFilters.detect(small, { inputSize: 512 });
+        window.PBFaceFilters.draw(cv.getContext('2d'), faces, session.filter, 1 / dk);
+        if (!faces.length) log('gezichtsfilter: geen gezicht gevonden op foto ' + session.photos.length);
+      } catch (e) { log('gezichtsfilter mislukt: ' + e.message); }
+    }
     var blob = await new Promise(function (r) { cv.toBlob(r, 'image/jpeg', 0.92); });
     return { blob: blob, url: URL.createObjectURL(blob) };
   }
@@ -198,52 +209,73 @@
       .map(function (a) { return S.event.assetUrl[a.id]; });
   }
 
-  var chooser = null;   // { resolve, items, index, timer }
-  /** Keuzescherm: tikken kiest meteen; de knop kiest de oplichtende (licht om de beurt op) */
-  function chooseBackground(urls) {
+  /** Gezichtsfilters die gasten mogen kiezen (ids), leeg als het uit staat */
+  function ffChoices() {
+    var f = set() && set().facefilters;
+    if (!f || !f.enabled || !window.PBFaceFilters) return [];
+    var all = window.PBFaceFilters.list().map(function (d) { return d.id; });
+    var allowed = f.filters && f.filters.length ? f.filters : all;
+    return allowed.filter(function (id) { return all.indexOf(id) >= 0; });
+  }
+
+  var chooser = null;
+  /**
+   * Keuzescherm (achtergrond of filter): tikken kiest meteen; de knop kiest de oplichtende
+   * (de opties lichten om de beurt op). Geeft de index terug, of null na 45 s zonder keuze.
+   */
+  function choose(title, items, square) {
     return new Promise(function (resolve) {
       var grid = $('choose-bg-grid');
       grid.innerHTML = '';
-      grid.style.setProperty('--cols', urls.length <= 4 ? urls.length : urls.length <= 6 ? 3 : 4);
-      $('choose-bg-title').textContent = set().greenscreen.title || 'Kies je achtergrond';
-      var items = urls.map(function (u, i) {
+      grid.classList.toggle('square', !!square);
+      grid.style.setProperty('--cols', items.length <= 4 ? items.length : items.length <= 6 ? 3 : items.length <= 8 ? 4 : 5);
+      $('choose-bg-title').textContent = title;
+      var els = items.map(function (it, i) {
         var b = document.createElement('button');
         b.type = 'button'; b.className = 'bg-opt';
-        b.innerHTML = '<img alt="" src="' + u + '"><span>' + (i + 1) + '</span>';
+        b.innerHTML = '<img alt="" src="' + it.img + '">' + (it.label ? '<em>' + it.label + '</em>' : '<span>' + (i + 1) + '</span>');
         b.addEventListener('click', function (e) { e.stopPropagation(); done(i); });
         grid.appendChild(b);
         return b;
       });
-      var idx = 0, last = Date.now();
-      function mark() { items.forEach(function (b, i) { b.classList.toggle('on', i === idx); }); }
+      var idx = 0;
+      function mark() { els.forEach(function (b, i) { b.classList.toggle('on', i === idx); }); }
       mark();
-      var cycle = setInterval(function () { idx = (idx + 1) % items.length; mark(); }, 1800);
-      var timeout = setTimeout(function () { finishChoose(null); }, 45000);
-      function finishChoose(val) {
-        clearInterval(cycle); clearTimeout(timeout); chooser = null; resolve(val);
-      }
+      var cycle = setInterval(function () { idx = (idx + 1) % els.length; mark(); }, 1800);
+      var timeout = setTimeout(function () { finish(null); }, 45000);
+      function finish(val) { clearInterval(cycle); clearTimeout(timeout); chooser = null; resolve(val); }
       function done(i) {
         clearInterval(cycle);
         idx = i; mark();
-        items[i].classList.add('picked');
-        var img = new Image();
-        img.onload = function () { setTimeout(function () { finishChoose(img); }, 350); };
-        img.onerror = function () { finishChoose(null); };
-        img.src = urls[i];
+        els[i].classList.add('picked');
+        setTimeout(function () { finish(i); }, 350);
       }
-      chooser = { pick: function () { done(idx); }, last: last };
+      chooser = { pick: function () { done(idx); } };
       show('choose-bg');
     });
   }
+  async function chooseBackground(urls) {
+    var i = await choose(set().greenscreen.title || 'Kies je achtergrond', urls.map(function (u) { return { img: u }; }));
+    if (i === null) return null;
+    try { return await loadImage(urls[i]); } catch (e) { return null; }
+  }
+  /** Geeft het filter-id terug, '' voor "geen filter", of null (niets gekozen) */
+  async function chooseFilter(ids) {
+    var f = set().facefilters, items = [];
+    if (f.allow_none !== false) items.push({ id: '', img: 'facefilters/thumb_geen.png', label: 'Geen filter' });
+    ids.forEach(function (id) { items.push({ id: id, img: 'facefilters/thumb_' + id + '.png', label: window.PBFaceFilters.get(id).name }); });
+    var i = await choose(f.title || 'Kies je filter', items, true);
+    return i === null ? null : items[i].id;
+  }
 
-  // Live-beeld met vervangen achtergrond (verkleind, ± 15 beelden per seconde)
+  // Live-beeld met effecten: greenscreen en/of gezichtsfilter (verkleind, ± 15 beelden per seconde)
   var liveKeyRun = 0;
   function startLiveKey() {
     var run = ++liveKeyRun, key = null, tmp = document.createElement('canvas'), canvas = $('live-key'), lastT = 0;
-    var gs = set().greenscreen;
+    var gs = set().greenscreen, faces = [], detecting = false, lastDetect = 0;
     canvas.hidden = false;
     function frame(t) {
-      if (run !== liveKeyRun || !session || !session.bg) return;
+      if (run !== liveKeyRun || !session || !(session.bg || session.filter)) return;
       requestAnimationFrame(frame);
       if (t - lastT < 60) return;
       lastT = t;
@@ -251,14 +283,31 @@
       var src = !v.hidden && v.videoWidth ? v : (!img.hidden && img.naturalWidth ? img : null);
       if (!src) return;
       var sw = src.videoWidth || src.naturalWidth, sh = src.videoHeight || src.naturalHeight;
-      var k = Math.min(1, 960 / Math.max(sw, sh));
+      var k = Math.min(1, 960 / Math.max(sw, sh)), w = Math.round(sw * k), h = Math.round(sh * k);
       try {
-        var res = window.PBChroma.composite(src, session.bg, gs, { width: Math.round(sw * k), height: Math.round(sh * k), key: key, target: canvas, _tmp: tmp });
-        key = res.key;
+        if (session.bg) {
+          key = window.PBChroma.composite(src, session.bg, gs, { width: w, height: h, key: key, target: canvas, _tmp: tmp }).key;
+        } else {
+          if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+          canvas.getContext('2d').drawImage(src, 0, 0, w, h);
+        }
+        if (session.filter) {
+          // Gezichten zoeken op de achtergrond (± 8× per seconde); tekenen elk beeld met de laatste plek
+          if (!detecting && t - lastDetect > 120) {
+            detecting = true; lastDetect = t;
+            var snap = document.createElement('canvas'); snap.width = w; snap.height = h;
+            snap.getContext('2d').drawImage(canvas, 0, 0);
+            window.PBFaceFilters.detect(snap, { inputSize: 416 }).then(function (f) {
+              faces = f.length ? window.PBFaceFilters.smooth(faces, f, 0.6) : (faces.length ? faces : []);
+              if (!f.length) faces = [];
+            }).catch(function () {}).then(function () { detecting = false; });
+          }
+          window.PBFaceFilters.draw(canvas.getContext('2d'), faces, session.filter, 1);
+        }
         v.style.visibility = img.style.visibility = 'hidden';
       } catch (e) {
         // Beeld niet uit te lezen (bijv. geen toestemming): gewoon het normale live-beeld laten zien
-        log('greenscreen live: ' + e.message);
+        log('live-effect: ' + e.message);
         stopLiveKey();
       }
     }
@@ -326,10 +375,18 @@
         session.bg = pick;
         log('greenscreen-achtergrond gekozen');
       }
+      var ffs = ffChoices();
+      if (ffs.length) {
+        window.PBFaceFilters.loadModels().catch(function () {});   // alvast laden terwijl er gekozen wordt
+        var fsel = await chooseFilter(ffs);
+        if (fsel === null) { busy = false; shooting = false; window.pb.setBusy(false); session = null; enterIdle(); return; }
+        session.filter = fsel || null;
+        log('gezichtsfilter: ' + (fsel || 'geen'));
+      }
       show('shoot');
       $('shot-preview').hidden = true;
       if (!liveOn) await startLive();
-      if (session.bg) startLiveKey();
+      if (session.bg || session.filter) startLiveKey();
       for (var n = 1; n <= total; n++) {
         await countdown(n, total);
         var shot = await flashAndCapture(n);
@@ -558,6 +615,7 @@
   };
 
   (async function init() {
+    if (window.PBFaceFilters) window.PBFaceFilters.load('facefilters/').catch(function (e) { log('gezichtsfilters laden: ' + e.message); });
     S = await window.pb.state();
     window.PBLED.type = S.settings.led.type || 'sp107e';
     applyEvent();
