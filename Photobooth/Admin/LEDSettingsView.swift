@@ -16,6 +16,7 @@ struct LEDSettingsView: View {
     @AppStorage("ledColorOrder107") private var colorOrder107 = 2    // GRBW
     @State private var statusText: String?
     @State private var showDiagnostics = false
+    @State private var showAllDevices = false
 
     var body: some View {
         Form {
@@ -37,7 +38,10 @@ struct LEDSettingsView: View {
                 } else {
                     Button("Zoek controller") { led.startScan() }
                 }
-                ForEach(led.discovered) { d in
+                if led.state == .scanning || !led.discovered.isEmpty {
+                    Toggle("Ook andere Bluetooth-apparaten tonen", isOn: $showAllDevices).font(.footnote)
+                }
+                ForEach(led.discovered.filter { $0.likely || showAllDevices }) { d in
                     Button {
                         led.pair(d)
                     } label: {

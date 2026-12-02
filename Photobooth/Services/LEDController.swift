@@ -588,11 +588,26 @@ extension LEDController: CBCentralManagerDelegate, CBPeripheralDelegate {
         }
     }
 
+    /// Namen van LED-modules (SP105E/SP107E/Salsa en vergelijkbare BLE-ledcontrollers)
+    static func nameLooksLED(_ n: String) -> Bool {
+        let u = n.uppercased()
+        return ["SP10", "SP1", "LED", "SALSA", "BOOTH", "PSC", "BLEDOM", "ELK-", "MELK", "TRIONES", "QHM", "LEDNET", "DUOCO", "HAPPYLIGHT", "MAGICHUE", "STRIP", "RGB"].contains { u.contains($0) }
+    }
+
+    /// Apparaten die zeker geen LED-module zijn (tv's, telefoons, koptelefoons, speakers...)
+    static func nameIsOtherDevice(_ n: String) -> Bool {
+        let u = n.uppercased()
+        return ["TV", "[TV]", "SAMSUNG", "LG ", "SONY", "PHILIPS", "BRAVIA", "IPHONE", "IPAD", "MACBOOK", "IMAC", "AIRPODS", "WATCH",
+                "BOSE", "JBL", "SONOS", "BEATS", "GALAXY", "PIXEL ", "HEADPHONE", "BUDS", "SPEAKER", "SOUNDBAR", "HUE BRIDGE",
+                "FITBIT", "GARMIN", "TILE", "PRINTER", "HP ", "CANON", "EPSON", "KEYBOARD", "MOUSE", "MX "].contains { u.contains($0) }
+    }
+
     func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral, advertisementData: [String: Any], rssi RSSI: NSNumber) {
         let advName = peripheral.name ?? advertisementData[CBAdvertisementDataLocalNameKey] as? String
         let services = advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? []
         let hasLEDService = services.contains(SPBLE.serviceUUID)
-        let nameLooksLED = advName.map { n in ["SP1", "LED", "SALSA", "BOOTH", "PSC"].contains { n.uppercased().contains($0) } } ?? false
+        let nameLooksLED = advName.map { LEDController.nameLooksLED($0) } ?? false
+        let nameIsOther = advName.map { LEDController.nameIsOtherDevice($0) } ?? false
         // Apparaten zonder naam alleen tonen als ze de LED-service uitzenden (anders wordt de lijst te lang)
         guard advName?.isEmpty == false || hasLEDService else { return }
         let name = (advName?.isEmpty == false ? advName! : "Naamloos apparaat") + (advName == nil ? " (\(peripheral.identifier.uuidString.prefix(4)))" : "")
@@ -600,7 +615,7 @@ extension LEDController: CBCentralManagerDelegate, CBPeripheralDelegate {
             discovered[i].rssi = RSSI.intValue
         } else {
             discovered.append(DiscoveredLED(id: peripheral.identifier, name: name, rssi: RSSI.intValue, peripheral: peripheral,
-                                            likely: hasLEDService || nameLooksLED, connectedElsewhere: false))
+                                            likely: (hasLEDService || nameLooksLED) && !nameIsOther, connectedElsewhere: false))
         }
         // Waarschijnlijke LED-controllers bovenaan, daarna op signaalsterkte
         discovered.sort { a, b in

@@ -1,114 +1,121 @@
 import SwiftUI
 import UIKit
 
-/// Printers kiezen (via AirPrint) en een testprint maken.
+/// Printer kiezen (via AirPrint) en een testprint maken. Eén printer voor alle formaten.
 @MainActor
 struct PrinterSettingsView: View {
-    @EnvironmentObject var printer: PrintService
     @EnvironmentObject var store: EventStore
     @EnvironmentObject var settings: AppSettings
-    @State private var busy = false
-    @State private var message: String?
-    @State private var sharedFor: PrinterProfile?
-    @State private var ipFor: PrinterProfile?
-    @State private var ipText = ""
+    @EnvironmentObject var printer: PrintService
 
     var body: some View {
         Form {
-            ForEach(PrinterProfile.allCases) { profile in
-                Section {
-                    HStack {
-                        Text("Printer")
-                        Spacer()
-                        Text(printer.printerName(profile) ?? "Niet ingesteld").foregroundStyle(.secondary)
-                    }
-                    Button("Printer kiezen…") {
-                        if let v = PresentationAnchor.topView() {
-                            printer.pickPrinter(profile, from: v, rect: CGRect(x: v.bounds.midX, y: v.bounds.midY, width: 1, height: 1))
-                        }
-                    }
-                    Button("Printer van DSLR-laptop…") { sharedFor = profile }
-                    if printer.printerName(profile) != nil {
-                        Button("Zelfde printer via IP-adres…") { ipText = ""; ipFor = profile }
-                    }
-                    if printer.printerName(profile) != nil {
-                        Button("Testprint") { Task { await testPrint(profile) } }.disabled(busy)
-                        Button("Testprint met printvenster") { testPrintDialog(profile) }.disabled(busy)
-                        Button("Verbinding controleren") {
-                            Task {
-                                busy = true
-                                message = await printer.diagnose(profile)
-                                busy = false
-                            }
-                        }.disabled(busy)
-                        Button("Vergeten", role: .destructive) { printer.forgetPrinter(profile) }
-                    }
-                } header: { Text(profile.title) }
-            }
-
             Section {
-                if busy { ProgressView() }
-                if let message { Text(message).font(.footnote).textSelection(.enabled) }
+                PrinterControls()
+            } header: { Text("Printer (alle formaten)") } footer: {
+                Text("Deze printer wordt gebruikt voor strips (2x6 / 2x2x6) én foto's (4x6). Geldt alleen voor deze iPad: elke iPad (photobooth of deelstation) kan een eigen printer hebben.")
+            }
+            Section {
                 if let err = printer.lastError { Text(err).foregroundStyle(.red).font(.footnote) }
                 if let ev = store.current {
                     Button("Printteller van dit event op 0 zetten", role: .destructive) { settings.resetPrints(event: ev.id) }
                 }
-            } footer: {
-                Text("De printers gelden alleen voor deze iPad: elke iPad (photobooth of deelstation) kan zo een eigen printer hebben. De WCM Plus AirPrint-server toont de DNP DS620 als AirPrint-printer. Maak op de server een wachtrij met 4x6 + 2-inch snijden voor strips, en een wachtrij zonder snijden voor 4x6 foto's, en kies die hier.")
             }
         }
-        .navigationTitle("Printers")
-        .sheet(item: $sharedFor) { profile in
-            SharedPrinterPicker(profile: profile) { p in
-                printer.useShared(profile, url: p.url, name: p.name)
-                message = "\(p.name) gekozen voor \(profile.title). Maak even een testprint."
-            }
+        .navigationTitle("Printer")
+        .onAppear { printer.requestLocalNetworkAccess() }
+    }
+}
+
+/// De knoppen om de printer te kiezen en te testen (ook gebruikt in Snelle instellingen)
+@MainActor
+struct PrinterControls: View {
+    @EnvironmentObject var printer: PrintService
+    @EnvironmentObject var store: EventStore
+    var compact = false
+    @State private var busy = false
+    @State private var message: String?
+    @State private var shared = false
+    @State private var askIP = false
+    @State private var ipText = ""
+
+    /// Het formaat van het huidige event (bepaalt alleen de testprint)
+    private var profile: PrinterProfile { store.current?.layout.printerProfile ?? .strip }
+
+    var body: some View {
+        HStack {
+            Label("Printer", systemImage: "printer")
+            Spacer()
+            Text(printer.printerName(profile) ?? "Niet ingesteld").foregroundStyle(.secondary)
         }
-        .alert("Printer via IP-adres", isPresented: Binding(get: { ipFor != nil }, set: { if !$0 { ipFor = nil } })) {
-            TextField("bijv. 192.168.1.50", text: $ipText)
-                .keyboardType(.decimalPad)
-            Button("Gebruiken") {
-                if let profile = ipFor {
+            .sheet(isPresented: $shared) {
+                SharedPrinterPicker(profile: profile) { p in
+                    printer.useShared(profile, url: p.url, name: p.name)
+                    message = "\(p.name) gekozen. Maak even een testprint."
+                }
+            }
+            .alert("Printer via IP-adres", isPresented: $askIP) {
+                TextField("bijv. 192.168.1.50", text: $ipText)
+                    .keyboardType(.decimalPad)
+                Button("Gebruiken") {
                     if let err = printer.useIP(profile, ip: ipText) { message = err }
                     else { message = "Printer gaat nu via \(ipText). Maak even een testprint." }
                 }
-                ipFor = nil
+                Button("Annuleren", role: .cancel) {}
+            } message: {
+                Text("Werkt de printer via de router niet? Zoek in je router (lijst met verbonden apparaten) het IP-adres van de printserver en vul het hier in. De wachtrij blijft hetzelfde. Tip: geef de printserver in de router een vast IP-adres.")
             }
-            Button("Annuleren", role: .cancel) { ipFor = nil }
-        } message: {
-            Text("Werkt de printer via de router niet? Zoek in je router (lijst met verbonden apparaten) het IP-adres van de printserver en vul het hier in. De wachtrij blijft hetzelfde. Tip: geef de printserver in de router een vast IP-adres.")
+        Button("Printer kiezen…") {
+            if let v = PresentationAnchor.topView() {
+                printer.pickPrinter(profile, from: v, rect: CGRect(x: v.bounds.midX, y: v.bounds.midY, width: 1, height: 1))
+            }
         }
-        .onAppear { printer.requestLocalNetworkAccess() }
+        if !compact { Button("Printer van DSLR-laptop…") { shared = true } }
+        if printer.printerName(profile) != nil {
+            Button("Zelfde printer via IP-adres…") { ipText = ""; askIP = true }
+            Button("Testprint") { Task { await testPrint() } }.disabled(busy)
+            if !compact { Button("Testprint met printvenster") { testPrintDialog() }.disabled(busy) }
+            Button("Verbinding controleren") {
+                Task {
+                    busy = true
+                    message = await printer.diagnose(profile)
+                    busy = false
+                }
+            }.disabled(busy)
+            if !compact { Button("Vergeten", role: .destructive) { printer.forgetPrinter(profile) } }
+        }
+        if busy { ProgressView() }
+        if let message { Text(message).font(.footnote).textSelection(.enabled) }
     }
 
-    private func testPrintDialog(_ profile: PrinterProfile) {
+    private func testPrintDialog() {
         printer.lastError = nil
         message = nil
         guard let v = PresentationAnchor.topView() else { return }
-        printer.printWithDialog(sheet: testSheet(profile), profile: profile, from: v)
+        printer.printWithDialog(sheet: testSheet(), profile: profile, from: v)
     }
 
-    private func testPrint(_ profile: PrinterProfile) async {
+    private func testPrint() async {
         busy = true
         defer { busy = false }
         printer.lastError = nil
         message = nil
         let t0 = Date()
-        let ok = await printer.print(sheet: testSheet(profile), copies: 1, profile: profile, jobName: "Photobooth testprint")
+        let ok = await printer.print(sheet: testSheet(), copies: 1, profile: profile, jobName: "Photobooth testprint")
         let secs = Date().timeIntervalSince(t0)
-        message = ok ? String(format: "Testprint verstuurd (%.1f s).", secs) : nil
+        message = ok ? String(format: "Testprint verstuurd (%.1f s).", secs) : (printer.lastError ?? "Testprint mislukt.")
     }
 
-    private func testSheet(_ profile: PrinterProfile) -> UIImage {
+    private func testSheet() -> UIImage {
         let layout: PrintLayout
-        if let ev = store.current, ev.layout.printerProfile == profile {
+        if let ev = store.current {
             layout = ev.layout
         } else {
-            layout = PrintLayout(format: profile == .strip ? "2x6" : "4x6", orientation: "portrait",
-                                 width: profile == .strip ? 600 : 1200, height: 1800, backgroundColor: "#ffffff",
+            layout = PrintLayout(format: "2x6", orientation: "portrait",
+                                 width: 600, height: 1800, backgroundColor: "#ffffff",
                                  backgroundAsset: nil, overlayAsset: nil,
-                                 photos: [PhotoSlot(x: 40, y: 40, w: profile == .strip ? 520 : 1120, h: 390, shot: 1, radius: 0)],
-                                 texts: [TextItem(x: 40, y: 1600, w: profile == .strip ? 520 : 1120, size: 56, color: "#222222", align: "center", text: "Testprint", fontAsset: nil)])
+                                 photos: [PhotoSlot(x: 40, y: 40, w: 520, h: 390, shot: 1, radius: 0)],
+                                 texts: [TextItem(x: 40, y: 1600, w: 520, size: 56, color: "#222222", align: "center", text: "Testprint", fontAsset: nil)])
         }
         let renderer = StripRenderer(layout: layout,
                                      background: store.image(asset: layout.backgroundAsset),

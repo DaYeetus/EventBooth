@@ -155,7 +155,7 @@ final class DiagnosticsReporter {
         p["printers"] = PrinterProfile.allCases.compactMap { prof -> [String: Any]? in
             guard let name = printer.printerName(prof) else { return nil }
             var d: [String: Any] = ["profile": prof.rawValue, "name": name,
-                                    "url": settings.printerURLs[prof.rawValue] ?? ""]
+                                    "url": printer.printerURL(prof) ?? ""]
             if let age = printer.contactAge(prof) { d["contact_age"] = Int(age) }
             return d
         }

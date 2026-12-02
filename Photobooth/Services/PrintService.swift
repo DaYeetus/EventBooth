@@ -12,7 +12,7 @@ final class PrintService: NSObject, ObservableObject {
 
     /// Hoe lang geleden de printer voor dit profiel nog antwoordde (nil = nog nooit)
     func contactAge(_ profile: PrinterProfile) -> TimeInterval? {
-        guard let s = settings.printerURLs[profile.rawValue], let d = lastContact[s] else { return nil }
+        guard let s = printerURL(profile), let d = lastContact[s] else { return nil }
         return Date().timeIntervalSince(d)
     }
 
@@ -54,7 +54,7 @@ final class PrintService: NSObject, ObservableObject {
     /// Houdt de verbinding met de printserver warm: elke 20 s een klein berichtje. Daardoor slaapt
     /// de wifi/printserver niet in en is de eerste print net zo snel als de volgende.
     private func keepWarm() async {
-        for profile in PrinterProfile.allCases {
+        for profile in uniqueProfiles {
             guard let p = printer(profile), let t = await directTarget(p) else { continue }
             if await DirectIPP.ping(t) {
                 lastContact[p.url.absoluteString] = Date()
@@ -70,8 +70,31 @@ final class PrintService: NSObject, ObservableObject {
         self.settings = settings
     }
 
+    /// Eén printer voor alle formaten: heeft een formaat geen eigen printer, dan die van het andere.
+    func printerURL(_ profile: PrinterProfile) -> String? {
+        settings.printerURLs[profile.rawValue] ?? PrinterProfile.allCases.lazy.compactMap { self.settings.printerURLs[$0.rawValue] }.first
+    }
+
     func printerName(_ profile: PrinterProfile) -> String? {
-        settings.printerNames[profile.rawValue]
+        if settings.printerURLs[profile.rawValue] != nil { return settings.printerNames[profile.rawValue] }
+        return PrinterProfile.allCases.lazy.compactMap { self.settings.printerURLs[$0.rawValue] != nil ? self.settings.printerNames[$0.rawValue] : nil }.first
+    }
+
+    /// Profielen met elk een ándere printer (zelfde printer maar één keer pingen/opwarmen)
+    private var uniqueProfiles: [PrinterProfile] {
+        var seen = Set<String>()
+        return PrinterProfile.allCases.filter { prof in
+            guard let u = printerURL(prof) else { return false }
+            return seen.insert(u).inserted
+        }
+    }
+
+    /// Zelfde printer voor alle formaten instellen
+    private func setAll(url: String?, name: String?) {
+        for prof in PrinterProfile.allCases {
+            settings.printerURLs[prof.rawValue] = url
+            settings.printerNames[prof.rawValue] = name
+        }
     }
 
     /// Steeds hetzelfde UIPrinter-object per printer gebruiken: iOS onthoudt per object of de printer
@@ -81,7 +104,7 @@ final class PrintService: NSObject, ObservableObject {
     private var warmTask: Task<Void, Never>?
 
     func printer(_ profile: PrinterProfile) -> UIPrinter? {
-        guard let s = settings.printerURLs[profile.rawValue], let url = URL(string: s) else { return nil }
+        guard let s = printerURL(profile), let url = URL(string: s) else { return nil }
         if let p = cache[s] { return p }
         targets[s] = nil
         let p = UIPrinter(url: url)
@@ -109,7 +132,7 @@ final class PrintService: NSObject, ObservableObject {
     }
 
     func warmUp() async {
-        for profile in PrinterProfile.allCases {
+        for profile in uniqueProfiles {
             guard let p = printer(profile) else { continue }
             if directEnabled { _ = await directTarget(p) }
             if await contact(p, timeout: 15) { lastContact[p.url.absoluteString] = Date() }
@@ -125,7 +148,7 @@ final class PrintService: NSObject, ObservableObject {
     /// Alvast contact maken als er een sessie begint, zodat de printknop straks meteen werkt.
     func prepare() {
         Task { @MainActor in
-            for profile in PrinterProfile.allCases {
+            for profile in uniqueProfiles {
                 guard let p = printer(profile) else { continue }
                 if directEnabled, let t = await directTarget(p) {
                     _ = await DirectIPP.ping(t)        // printserver wakker maken terwijl de foto's gemaakt worden
@@ -152,8 +175,7 @@ final class PrintService: NSObject, ObservableObject {
         let picker = UIPrinterPickerController(initiallySelectedPrinter: printer(profile))
         picker.present(from: rect, in: view, animated: true) { controller, selected, _ in
             guard selected, let p = controller.selectedPrinter else { return }
-            self.settings.printerURLs[profile.rawValue] = p.url.absoluteString
-            self.settings.printerNames[profile.rawValue] = p.displayName
+            self.setAll(url: p.url.absoluteString, name: p.displayName)
             self.cache[p.url.absoluteString] = p      // het gekozen (al gevonden) object hergebruiken
             self.targets[p.url.absoluteString] = nil
             UserDefaults.standard.removeObject(forKey: "ippPinned_" + p.url.absoluteString)
@@ -163,8 +185,7 @@ final class PrintService: NSObject, ObservableObject {
 
     /// Gedeelde printer van de DSLR-app kiezen (zonder het AirPrint-venster van iOS)
     func useShared(_ profile: PrinterProfile, url: String, name: String) {
-        settings.printerURLs[profile.rawValue] = url
-        settings.printerNames[profile.rawValue] = name
+        setAll(url: url, name: name)
         cache[url] = nil
         targets[url] = nil
         UserDefaults.standard.removeObject(forKey: "ippPinned_" + url)
@@ -177,7 +198,7 @@ final class PrintService: NSObject, ObservableObject {
         let ip = ip.trimmingCharacters(in: .whitespaces)
         guard ip.range(of: #"^\d{1,3}(\.\d{1,3}){3}$"#, options: .regularExpression) != nil else { return "Vul een IP-adres in, bijv. 192.168.1.50" }
         var comps = URLComponents()
-        if let s = settings.printerURLs[profile.rawValue], let old = URLComponents(string: s) {
+        if let s = printerURL(profile), let old = URLComponents(string: s) {
             comps.scheme = old.scheme ?? "ipps"
             comps.port = old.port ?? 631
             comps.percentEncodedPath = old.percentEncodedPath.isEmpty ? "/ipp/print" : old.percentEncodedPath
@@ -186,14 +207,13 @@ final class PrintService: NSObject, ObservableObject {
         }
         comps.host = ip
         guard let url = comps.url?.absoluteString else { return "Ongeldig adres" }
-        let name = (settings.printerNames[profile.rawValue] ?? "Printer").components(separatedBy: " (").first ?? "Printer"
+        let name = (printerName(profile) ?? "Printer").components(separatedBy: " (").first ?? "Printer"
         useShared(profile, url: url, name: "\(name) (\(ip))")
         return nil
     }
 
     func forgetPrinter(_ profile: PrinterProfile) {
-        settings.printerURLs[profile.rawValue] = nil
-        settings.printerNames[profile.rawValue] = nil
+        setAll(url: nil, name: nil)
     }
 
     /// Stuur het printvel `copies` keer naar de printer. Geeft true terug als de opdracht is aangenomen.

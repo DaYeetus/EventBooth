@@ -17,6 +17,15 @@ struct AdminView: View {
         NavigationStack {
             List {
                 Section {
+                    NavigationLink { QuickSettingsView() } label: {
+                        Label("Snelle instellingen", systemImage: "bolt.fill")
+                            .font(.headline)
+                    }
+                } footer: {
+                    Text("Event bijwerken, LED-ring koppelen en printer kiezen op één plek.")
+                }
+
+                Section {
                     Picker("Deze iPad gebruiken als", selection: $settings.deviceMode) {
                         Text("Photobooth").tag("booth")
                         Text("Deelstation").tag("station")
@@ -119,7 +128,7 @@ struct AdminView: View {
                     }
                     NavigationLink { PrinterSettingsView() } label: {
                         HStack {
-                            Label("Printers", systemImage: "printer")
+                            Label("Printer", systemImage: "printer")
                             Spacer()
                             Text(printer.printerName(.strip) ?? printer.printerName(.photo) ?? "Niet ingesteld").foregroundStyle(.secondary)
                         }
