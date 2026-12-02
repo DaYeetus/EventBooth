@@ -27,7 +27,7 @@ enum LEDControllerType: String, CaseIterable, Identifiable {
     /// Gok op basis van de naam die de controller uitzendt
     static func guess(from name: String) -> LEDControllerType? {
         let n = name.uppercased()
-        if n.contains("107") { return .sp107e }
+        if n.contains("107") || n.range(of: #"^S4[-_ ]?[0-9A-F]"#, options: .regularExpression) != nil { return .sp107e }   // Salsa (S4-…) = SP107E
         if n.contains("105") { return .sp105e }
         return nil
     }
@@ -591,6 +591,8 @@ extension LEDController: CBCentralManagerDelegate, CBPeripheralDelegate {
     /// Namen van LED-modules (SP105E/SP107E/Salsa en vergelijkbare BLE-ledcontrollers)
     static func nameLooksLED(_ n: String) -> Bool {
         let u = n.uppercased()
+        // Salsa-modules heten "S4" + nummer (bijv. S4-1234 of S41234)
+        if u.range(of: #"^S4[-_ ]?[0-9A-F]"#, options: .regularExpression) != nil { return true }
         return ["SP10", "SP1", "LED", "SALSA", "BOOTH", "PSC", "BLEDOM", "ELK-", "MELK", "TRIONES", "QHM", "LEDNET", "DUOCO", "HAPPYLIGHT", "MAGICHUE", "STRIP", "RGB"].contains { u.contains($0) }
     }
 
