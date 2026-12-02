@@ -137,6 +137,7 @@ enum DirectIPP {
                 }
                 return nil
             }
+            PrintLog.shared.add("adres", "\(name): geen IP-adres gevonden op dit netwerk (\(PrintLog.ms(t0))). Staat de printserver op hetzelfde netwerk? Anders: Printer › Zelfde printer via IP-adres")
         }
         let t0 = PrintLog.now()
         defer { PrintLog.shared.add("adres", "Bonjour-naam \(t.label) omzetten naar IP duurde \(PrintLog.ms(t0))") }
