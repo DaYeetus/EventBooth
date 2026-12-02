@@ -43,6 +43,8 @@ jobs:
           [ -n "$KEY_ID" ]    || missing="$missing APPSTORE_API_KEY_ID(variable of secret)"
           [ -n "$P8" ]        || missing="$missing APPSTORE_API_PRIVATE_KEY(secret)"
           if [ -n "$missing" ]; then echo "::error::Ontbreekt in GitHub › Settings › Secrets and variables › Actions:$missing"; exit 1; fi
+          # Spaties/enters die per ongeluk mee zijn geplakt weghalen
+          for v in TEAM_ID ISSUER_ID KEY_ID; do echo "$v=$(printf '%s' "${!v}" | tr -d '[:space:]')" >> "$GITHUB_ENV"; done
 
       - name: Code ophalen
         uses: actions/checkout@v4
@@ -58,6 +60,33 @@ jobs:
           printf '%s\n' "$P8" > "$RUNNER_TEMP/keys/AuthKey_${KEY_ID}.p8"
           echo "KEY_PATH=$RUNNER_TEMP/keys/AuthKey_${KEY_ID}.p8" >> "$GITHUB_ENV"
 
+      - name: API-sleutel testen bij Apple
+        run: |
+          pip3 install --quiet --break-system-packages pyjwt cryptography 2>/dev/null || pip3 install --quiet pyjwt cryptography
+          python3 - <<'EOF'
+          import os, time, json, urllib.request, urllib.error, jwt
+          key = open(os.environ["KEY_PATH"]).read()
+          tok = jwt.encode({"iss": os.environ["ISSUER_ID"], "iat": int(time.time()), "exp": int(time.time()) + 600, "aud": "appstoreconnect-v1"},
+                           key, algorithm="ES256", headers={"kid": os.environ["KEY_ID"], "typ": "JWT"})
+          def get(path):
+              r = urllib.request.Request("https://api.appstoreconnect.apple.com" + path, headers={"Authorization": "Bearer " + tok})
+              try:
+                  with urllib.request.urlopen(r) as f: return 200, json.load(f)
+              except urllib.error.HTTPError as e: return e.code, e.read().decode()[:400]
+          code, apps = get("/v1/apps?filter[bundleId]=nl.eventvrienden.photobooth")
+          if code == 401:
+              print("::error::Apple weigert de API-sleutel (401). Controleer APPSTORE_ISSUER_ID, APPSTORE_API_KEY_ID en of de .p8 volledig is geplakt (incl. BEGIN/END-regels). Gebruik een Team-sleutel, geen Individual-sleutel."); raise SystemExit(1)
+          if code != 200: print(f"::error::App Store Connect gaf {code}: {apps}"); raise SystemExit(1)
+          print("API-sleutel werkt.")
+          if not apps["data"]: print("::warning::Er bestaat nog geen app met bundle-ID nl.eventvrienden.photobooth in App Store Connect (Apps > + > Nieuwe app). Uploaden lukt pas als die er is.")
+          else: print("App gevonden:", apps["data"][0]["attributes"]["name"])
+          code, certs = get("/v1/certificates?limit=50")
+          if code == 403: print("::error::De API-sleutel mag geen certificaten beheren. Maak in App Store Connect > Gebruikers en toegang > Integraties een sleutel met de rol Admin en zet die in de secrets."); raise SystemExit(1)
+          code, ids = get("/v1/bundleIds?filter[identifier]=nl.eventvrienden.photobooth")
+          if code == 200 and ids["data"]: print("Bundle-ID", ids["data"][0]["attributes"]["identifier"], "hoort bij team", ids["data"][0]["attributes"].get("seedId"))
+          elif code == 200: print("::warning::Bundle-ID nl.eventvrienden.photobooth is nog niet geregistreerd; Xcode probeert dat zelf.")
+          EOF
+
       - name: Archief bouwen
         run: |
           set -o pipefail
@@ -66,7 +95,7 @@ jobs:
           # Buildnummer moet elke upload hoger zijn: het runnummer van deze workflow (+100 als marge)
           BUILD=$(( ${{ github.run_number }} + 100 ))
           echo "BUILD=$BUILD" >> "$GITHUB_ENV"
-          # Bouwen zonder ondertekening; bij het exporteren ondertekent Apple (cloud) met het distributiecertificaat
+          # Automatisch ondertekenen; certificaat en profiel haalt Xcode zelf op met de API-sleutel
           xcodebuild archive \
             -project Photobooth.xcodeproj \
             -scheme Photobooth \
@@ -76,7 +105,11 @@ jobs:
             DEVELOPMENT_TEAM="$TEAM_ID" \
             CURRENT_PROJECT_VERSION="$BUILD" \
             $VERSION_ARG \
-            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_STYLE=Automatic \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$KEY_PATH" \
+            -authenticationKeyID "$KEY_ID" \
+            -authenticationKeyIssuerID "$ISSUER_ID" \
             | tee archive.log | grep -E "error:|warning: .*deprecated|ARCHIVE (SUCCEEDED|FAILED)" || true
           if grep -q "ARCHIVE FAILED\|: error:" archive.log || [ ! -d "$RUNNER_TEMP/Photobooth.xcarchive" ]; then echo "::error::Archief bouwen mislukt, zie het logbestand"; exit 1; fi
 
