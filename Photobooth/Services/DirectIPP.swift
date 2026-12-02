@@ -137,7 +137,17 @@ enum DirectIPP {
                 }
                 return nil
             }
+            // Naam geeft geen adres, maar de printer is wel te vinden in de printerlijst (Bonjour-service).
+            // Dan via die service verbinden en het adres overnemen dat daarbij hoort.
+            let base = name.replacingOccurrences(of: ".local.", with: "").replacingOccurrences(of: ".local", with: "")
+            let queue = t.resource.split(separator: "/").last.map(String.init) ?? ""
+            if let ep = await serviceAddress(matching: [queue, base].filter { !$0.isEmpty }) {
+                PrintLog.shared.add("adres", "\(name): geen adres via de naam, wel via de printerlijst: \(ep) (\(PrintLog.ms(t0)))")
+                return Target(endpoint: ep, tls: t.tls, resource: t.resource, formats: t.formats, label: t.label,
+                              hostHeader: t.hostHeader)
+            }
             PrintLog.shared.add("adres", "\(name): geen IP-adres gevonden op dit netwerk (\(PrintLog.ms(t0))). Staat de printserver op hetzelfde netwerk? Anders: Printer › Zelfde printer via IP-adres")
+            return nil
         }
         let t0 = PrintLog.now()
         defer { PrintLog.shared.add("adres", "Bonjour-naam \(t.label) omzetten naar IP duurde \(PrintLog.ms(t0))") }
@@ -164,6 +174,61 @@ enum DirectIPP {
         }
         guard let ep else { return nil }
         return Target(endpoint: ep, tls: t.tls, resource: t.resource, formats: t.formats, label: t.label, hostHeader: t.hostHeader)
+    }
+
+    /// Zoekt in de Bonjour-printerlijst (_ipp/_ipps) een service waarvan de naam een van `keys` bevat,
+    /// verbindt ermee en geeft het echte adres (IPv4 of IPv6) + poort terug.
+    static func serviceAddress(matching keys: [String], browseFor: Double = 4, connectFor: Double = 5) async -> NWEndpoint? {
+        let lowered = keys.map { $0.lowercased() }
+        let services: [NWEndpoint] = await withCheckedContinuation { cont in
+            let once = PrintCallbacks.Once()
+            let lock = NSLock()
+            var found: [NWEndpoint] = []
+            var browsers: [NWBrowser] = []
+            for type in ["_ipp._tcp", "_ipps._tcp"] {
+                let b = NWBrowser(for: .bonjour(type: type, domain: nil), using: .tcp)
+                b.browseResultsChangedHandler = { results, _ in
+                    for r in results {
+                        guard case let .service(n, _, _, _) = r.endpoint else { continue }
+                        let ln = n.lowercased()
+                        guard lowered.contains(where: { ln.contains($0) }) else { continue }
+                        lock.lock(); if !found.contains(r.endpoint) { found.append(r.endpoint) }; lock.unlock()
+                    }
+                }
+                b.start(queue: .global())
+                browsers.append(b)
+            }
+            DispatchQueue.global().asyncAfter(deadline: .now() + browseFor) {
+                guard once.fire() else { return }
+                browsers.forEach { $0.cancel() }
+                lock.lock(); let f = found; lock.unlock()
+                cont.resume(returning: f)
+            }
+        }
+        PrintLog.shared.add("adres", "printerlijst: \(services.count) passende service(s) gevonden")
+        guard !services.isEmpty else { return nil }
+        return await withTaskGroup(of: NWEndpoint?.self) { group in
+            for svc in services {
+                group.addTask {
+                    let conn = NWConnection(to: svc, using: parameters(tls: false))
+                    return await withCheckedContinuation { (c: CheckedContinuation<NWEndpoint?, Never>) in
+                        let once = PrintCallbacks.Once()
+                        func done(_ e: NWEndpoint?) { guard once.fire() else { return }; conn.cancel(); c.resume(returning: e) }
+                        conn.stateUpdateHandler = { st in
+                            switch st {
+                            case .ready: done(conn.currentPath?.remoteEndpoint)
+                            case .failed, .cancelled: done(nil)
+                            default: break
+                            }
+                        }
+                        conn.start(queue: .global(qos: .userInitiated))
+                        DispatchQueue.global().asyncAfter(deadline: .now() + connectFor) { done(nil) }
+                    }
+                }
+            }
+            for await r in group { if let r { group.cancelAll(); return r } }
+            return nil
+        }
     }
 
     /// Alle IPv4-adressen van een hostnaam (ook .local via Bonjour/mDNS), hooguit `timeout` seconden.
