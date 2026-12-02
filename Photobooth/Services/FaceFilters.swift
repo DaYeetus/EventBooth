@@ -62,8 +62,11 @@ enum FaceFilters {
     }
 
     /// Filters die gasten mogen kiezen (in de volgorde van de catalogus)
+    /// Gezichtsfilters tijdelijk uit (worden verbeterd). Op true zetten om ze weer te gebruiken.
+    static let live = false
+
     static func choices(_ s: FaceFilterSettings?) -> [Filter] {
-        guard let s, s.enabled else { return [] }
+        guard live, let s, s.enabled else { return [] }
         return s.filters.isEmpty ? all : all.filter { s.filters.contains($0.id) }
     }
 

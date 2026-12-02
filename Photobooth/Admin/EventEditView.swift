@@ -105,9 +105,9 @@ struct EventEditView: View {
                 }
                 pickButtons(.start)
                 Toggle("Titel en startknop tonen", isOn: Binding(
-                    get: { ev.settings.start.showOverlay ?? true },
+                    get: { ev.settings.start.showOverlay ?? false },
                     set: { v in Task { await save(["start": ["show_overlay": v]]) } }))
-                if ev.settings.start.showOverlay ?? true {
+                if ev.settings.start.showOverlay ?? false {
                     TextField("Titel", text: $title)
                     TextField("Tekst op de knop", text: $buttonText)
                     Button("Teksten opslaan") { Task { await save(["start": ["title": title, "button_text": buttonText]]) } }

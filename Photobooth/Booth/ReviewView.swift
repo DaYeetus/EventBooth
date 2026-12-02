@@ -101,6 +101,17 @@ struct ReviewView: View {
             Text("Scan met je telefoon\nvoor je foto")
                 .font(.system(size: 22, weight: .bold, design: .rounded))
                 .multilineTextAlignment(.center)
+            // Direct terug naar het startscherm zodra de QR gescand is
+            Button { booth.finishSession() } label: {
+                Label("Klaar", systemImage: "checkmark")
+                    .font(.system(size: 22, weight: .bold, design: .rounded))
+                    .padding(.horizontal, 34)
+                    .padding(.vertical, 14)
+                    .background(Capsule().stroke(textColor.opacity(0.7), lineWidth: 2))
+            }
+            .buttonStyle(.plain)
+            .disabled(booth.printState == .printing)
+            .opacity(booth.printState == .printing ? 0.4 : 1)
         }
     }
 

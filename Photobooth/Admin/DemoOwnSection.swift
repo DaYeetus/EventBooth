@@ -8,7 +8,7 @@ struct DemoOwnSection: View {
     @State private var startItem: PhotosPickerItem?
     @State private var stripItem: PhotosPickerItem?
     @State private var importing: String?          // "start" of "strip"
-    @State private var showOverlay = true
+    @State private var showOverlay = false
     @State private var textColor = Color.white
     @State private var message: String?
     @State private var refresh = 0

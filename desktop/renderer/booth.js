@@ -210,9 +210,10 @@
   }
 
   /** Gezichtsfilters die gasten mogen kiezen (ids), leeg als het uit staat */
+  var FACEFILTERS_LIVE = false;   // gezichtsfilters tijdelijk uit (worden verbeterd)
   function ffChoices() {
     var f = set() && set().facefilters;
-    if (!f || !f.enabled || !window.PBFaceFilters) return [];
+    if (!FACEFILTERS_LIVE || !f || !f.enabled || !window.PBFaceFilters) return [];
     var all = window.PBFaceFilters.list().map(function (d) { return d.id; });
     var allowed = f.filters && f.filters.length ? f.filters : all;
     return allowed.filter(function (id) { return all.indexOf(id) >= 0; });

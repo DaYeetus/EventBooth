@@ -92,7 +92,7 @@ struct EventLEDView: View {
                 }
 
                 if draft?.idleMode != "off" {
-                    Stepper("Helderheid: \(draft?.idleBrightness ?? 0)", value: binding(\.idleBrightness), in: 0...6)
+                    Stepper("Ledring-helderheid: \(draft?.idleBrightness ?? 0)", value: binding(\.idleBrightness), in: 0...6)
                 }
             } header: { Text("Startscherm") } footer: {
                 Text("Wat je kiest is meteen op de ring te zien en wordt automatisch opgeslagen, ook op de website.")

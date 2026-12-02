@@ -148,7 +148,7 @@ struct AttractView: View {
         VStack(spacing: 22) {
             Spacer()
             // Titel en startknop kunnen uit als ze al in de startvideo/-afbeelding zitten
-            if s.showOverlay ?? true {
+            if s.showOverlay ?? false {
                 Text(s.title)
                     .font(.system(size: 76, weight: .bold, design: .rounded))
                     .multilineTextAlignment(.center)

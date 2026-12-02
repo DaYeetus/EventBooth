@@ -424,7 +424,7 @@ struct EventPickerView: View {
                         Spacer()
                         if let w = whenText(ev) {
                             Text(w).font(.caption.bold())
-                                .foregroundStyle((days(ev) ?? 99) <= 7 && (days(ev) ?? -1) >= 0 ? Color.pink : .secondary)
+                                .foregroundStyle((days(ev) ?? 99) <= 7 && (days(ev) ?? -1) >= 0 ? Color.green : .secondary)
                         }
                         if store.current?.id == ev.id { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
                     }

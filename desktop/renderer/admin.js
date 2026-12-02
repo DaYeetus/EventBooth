@@ -126,7 +126,7 @@
       '<p class="hint">Kies je eigen startscherm en printje om de photobooth in de demostand echt uit te proberen. Ze blijven alleen op deze computer.</p>' +
       '<label>Startscherm (JPG, PNG of MP4)</label><div class="row"><input type="file" id="d-start" accept="image/jpeg,image/png,video/mp4">' +
       (o.start ? '<button class="btn sec" id="d-start-reset">Standaard</button>' : '') + '</div>' +
-      '<div class="row"><label class="inline"><input type="checkbox" id="d-overlay" checked> Tekst en startknop tonen</label>' +
+      '<div class="row"><label class="inline"><input type="checkbox" id="d-overlay"> Tekst en startknop tonen</label>' +
       '<label class="inline">Tekstkleur <input type="color" id="d-color" value="#ffffff"></label></div>' +
       '<label>Printje (PNG met doorzichtige vakken voor de foto\'s; 2x6 of 4x6)</label><div class="row"><input type="file" id="d-strip" accept="image/png">' +
       (o.strip ? '<button class="btn sec" id="d-strip-reset">Standaard</button>' : '') + '</div>' +
