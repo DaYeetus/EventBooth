@@ -408,11 +408,8 @@
         var prep = await preparePhoto(shot.img);
         session.photos.push(prep);
         if (shot.original) session.originals.push(shot.original);
-        // Even laten zien
-        $('shot-preview').querySelector('img').src = prep.url;
-        $('shot-preview').hidden = false;
-        await sleep(Math.max(800, (set().capture.between || 2) * 1000));
-        $('shot-preview').hidden = true;
+        // Geen tussenresultaat: meteen door naar het aftellen van de volgende foto
+        if (n < total) await sleep(300);
       }
       stopLiveKey();
       if (!alwaysLive()) await stopLive();

@@ -415,8 +415,7 @@ final class BoothModel: ObservableObject {
             }
             photos.append(image)
             lastShot = image
-            phase = .shotPreview(shot: shot, total: total)
-            guard await pause(Double(s.capture.between)) else { return }
+            // Geen tussenresultaat: meteen door naar het aftellen van de volgende foto
         }
 
         stopLiveKey()

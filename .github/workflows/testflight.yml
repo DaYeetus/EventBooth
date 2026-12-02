@@ -20,13 +20,18 @@ on:
         description: 'Wat is er nieuw? (komt bij de TestFlight-build)'
         required: false
         default: ''
+      runner:
+        description: 'Mac van GitHub. xcode-27 = iOS 27 SDK (verplicht vanaf april 2027). Blijft hij hangen in de wachtrij? Kies dan macos-26-intel (Xcode 26).'
+        type: choice
+        options: [xcode-27, macos-26-intel]
+        default: xcode-27
 
 permissions:
   contents: read
 
 jobs:
   testflight:
-    runs-on: macos-26-intel
+    runs-on: ${{ inputs.runner || 'xcode-27' }}
     timeout-minutes: 45
     env:
       TEAM_ID: ${{ vars.APPLE_TEAM_ID || secrets.APPLE_TEAM_ID }}
