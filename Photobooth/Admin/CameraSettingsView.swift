@@ -131,6 +131,10 @@ struct CameraSettingsView: View {
                 if flashOn { led.flashOn(ev.settings.led) }
             }
         }
+        .onChange(of: store.current?.settings.led) { _, s in
+            // Event bijgewerkt (bijv. na opslaan): flits blijft aan
+            if flashOn, let s { led.flashOn(s) }
+        }
         .onChange(of: flashBrightness) { _, v in
             guard var s = store.current?.settings.led, s.flashBrightness != v else { return }
             s.flashBrightness = v

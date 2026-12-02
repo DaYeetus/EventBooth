@@ -73,7 +73,9 @@ struct RootView: View {
             }
             .onAppear(perform: startUp)
             .onChange(of: store.current) { _, _ in
-                if !settings.isStation && !booth.isBusy { booth.enterIdle() }
+                // Niet terug naar het startscherm (en de startscherm-verlichting) terwijl het beheermenu open is,
+                // bijv. bij camera afstellen met de flits aan
+                if !settings.isStation && !booth.isBusy && !settings.adminOpen { booth.enterIdle() }
             }
             .onChange(of: settings.isDemo) { _, demo in
                 // Code geweigerd/verwijderd: demostand. Code (weer) goed: het gekozen event terug.
