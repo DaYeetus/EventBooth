@@ -29,18 +29,18 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 45
     env:
-      TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
-      ISSUER_ID: ${{ vars.APPSTORE_ISSUER_ID }}
-      KEY_ID: ${{ vars.APPSTORE_API_KEY_ID }}
+      TEAM_ID: ${{ vars.APPLE_TEAM_ID || secrets.APPLE_TEAM_ID }}
+      ISSUER_ID: ${{ vars.APPSTORE_ISSUER_ID || secrets.APPSTORE_ISSUER_ID }}
+      KEY_ID: ${{ vars.APPSTORE_API_KEY_ID || secrets.APPSTORE_API_KEY_ID }}
     steps:
       - name: Instellingen controleren
         env:
           P8: ${{ secrets.APPSTORE_API_PRIVATE_KEY }}
         run: |
           missing=""
-          [ -n "$TEAM_ID" ]   || missing="$missing APPLE_TEAM_ID(variable)"
-          [ -n "$ISSUER_ID" ] || missing="$missing APPSTORE_ISSUER_ID(variable)"
-          [ -n "$KEY_ID" ]    || missing="$missing APPSTORE_API_KEY_ID(variable)"
+          [ -n "$TEAM_ID" ]   || missing="$missing APPLE_TEAM_ID(variable of secret)"
+          [ -n "$ISSUER_ID" ] || missing="$missing APPSTORE_ISSUER_ID(variable of secret)"
+          [ -n "$KEY_ID" ]    || missing="$missing APPSTORE_API_KEY_ID(variable of secret)"
           [ -n "$P8" ]        || missing="$missing APPSTORE_API_PRIVATE_KEY(secret)"
           if [ -n "$missing" ]; then echo "::error::Ontbreekt in GitHub › Settings › Secrets and variables › Actions:$missing"; exit 1; fi
 
@@ -115,8 +115,8 @@ jobs:
         uses: apple-actions/upload-testflight-build@v5
         with:
           app-path: ${{ env.IPA }}
-          issuer-id: ${{ vars.APPSTORE_ISSUER_ID }}
-          api-key-id: ${{ vars.APPSTORE_API_KEY_ID }}
+          issuer-id: ${{ vars.APPSTORE_ISSUER_ID || secrets.APPSTORE_ISSUER_ID }}
+          api-key-id: ${{ vars.APPSTORE_API_KEY_ID || secrets.APPSTORE_API_KEY_ID }}
           api-private-key: ${{ secrets.APPSTORE_API_PRIVATE_KEY }}
           release-notes: ${{ github.event.inputs.notes }}
           wait-for-processing: 'false'
