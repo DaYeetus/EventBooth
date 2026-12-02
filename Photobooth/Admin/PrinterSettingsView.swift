@@ -10,6 +10,8 @@ struct PrinterSettingsView: View {
     @State private var busy = false
     @State private var message: String?
     @State private var sharedFor: PrinterProfile?
+    @State private var ipFor: PrinterProfile?
+    @State private var ipText = ""
 
     var body: some View {
         Form {
@@ -26,6 +28,9 @@ struct PrinterSettingsView: View {
                         }
                     }
                     Button("Printer van DSLR-laptop…") { sharedFor = profile }
+                    if printer.printerName(profile) != nil {
+                        Button("Zelfde printer via IP-adres…") { ipText = ""; ipFor = profile }
+                    }
                     if printer.printerName(profile) != nil {
                         Button("Testprint") { Task { await testPrint(profile) } }.disabled(busy)
                         Button("Testprint met printvenster") { testPrintDialog(profile) }.disabled(busy)
@@ -58,6 +63,20 @@ struct PrinterSettingsView: View {
                 printer.useShared(profile, url: p.url, name: p.name)
                 message = "\(p.name) gekozen voor \(profile.title). Maak even een testprint."
             }
+        }
+        .alert("Printer via IP-adres", isPresented: Binding(get: { ipFor != nil }, set: { if !$0 { ipFor = nil } })) {
+            TextField("bijv. 192.168.1.50", text: $ipText)
+                .keyboardType(.decimalPad)
+            Button("Gebruiken") {
+                if let profile = ipFor {
+                    if let err = printer.useIP(profile, ip: ipText) { message = err }
+                    else { message = "Printer gaat nu via \(ipText). Maak even een testprint." }
+                }
+                ipFor = nil
+            }
+            Button("Annuleren", role: .cancel) { ipFor = nil }
+        } message: {
+            Text("Werkt de printer via de router niet? Zoek in je router (lijst met verbonden apparaten) het IP-adres van de printserver en vul het hier in. De wachtrij blijft hetzelfde. Tip: geef de printserver in de router een vast IP-adres.")
         }
         .onAppear { printer.requestLocalNetworkAccess() }
     }

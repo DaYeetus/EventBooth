@@ -171,6 +171,26 @@ final class PrintService: NSObject, ObservableObject {
         Task { await self.warmUp() }
     }
 
+    /// Printer op een vast IP-adres gebruiken (bijv. een Airkon via de router). De wachtrij
+    /// (/printers/...) en ipp/ipps blijven gelijk aan de gekozen printer.
+    func useIP(_ profile: PrinterProfile, ip: String) -> String? {
+        let ip = ip.trimmingCharacters(in: .whitespaces)
+        guard ip.range(of: #"^\d{1,3}(\.\d{1,3}){3}$"#, options: .regularExpression) != nil else { return "Vul een IP-adres in, bijv. 192.168.1.50" }
+        var comps = URLComponents()
+        if let s = settings.printerURLs[profile.rawValue], let old = URLComponents(string: s) {
+            comps.scheme = old.scheme ?? "ipps"
+            comps.port = old.port ?? 631
+            comps.percentEncodedPath = old.percentEncodedPath.isEmpty ? "/ipp/print" : old.percentEncodedPath
+        } else {
+            comps.scheme = "ipps"; comps.port = 631; comps.percentEncodedPath = "/ipp/print"
+        }
+        comps.host = ip
+        guard let url = comps.url?.absoluteString else { return "Ongeldig adres" }
+        let name = (settings.printerNames[profile.rawValue] ?? "Printer").components(separatedBy: " (").first ?? "Printer"
+        useShared(profile, url: url, name: "\(name) (\(ip))")
+        return nil
+    }
+
     func forgetPrinter(_ profile: PrinterProfile) {
         settings.printerURLs[profile.rawValue] = nil
         settings.printerNames[profile.rawValue] = nil
@@ -330,6 +350,18 @@ final class PrintService: NSObject, ObservableObject {
             if !t.formats.isEmpty { lines.append("Formaten: \(t.formats.joined(separator: ", "))") }
         } else {
             lines.append("Snel printen: printserver niet gevonden via Bonjour")
+        }
+        // Welke IP-adressen meldt de printserver, en welke zijn vanaf deze iPad bereikbaar?
+        if let host = p.url.host, !host.isEmpty, host.range(of: #"^\d+\.\d+\.\d+\.\d+$"#, options: .regularExpression) == nil {
+            let port = NWEndpoint.Port(rawValue: UInt16(p.url.port ?? 631)) ?? 631
+            let addrs = await DirectIPP.ipv4Addresses(of: host)
+            if addrs.isEmpty {
+                lines.append("IP-adressen: \(host) niet gevonden op dit netwerk")
+            } else {
+                var parts: [String] = []
+                for a in addrs { parts.append(a + (await DirectIPP.tcpReachable(a, port: port) ? " (bereikbaar)" : " (geen antwoord)")) }
+                lines.append("IP-adressen: " + parts.joined(separator: ", "))
+            }
         }
         if let m = lastMethod { lines.append("Laatste print: \(m)") }
         return lines.joined(separator: "\n")

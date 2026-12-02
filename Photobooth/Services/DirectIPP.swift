@@ -122,6 +122,22 @@ enum DirectIPP {
     /// traag, en iOS vergeet het antwoord na een tijdje weer: dat gaf de 15 seconden vertraging.
     static func pin(_ t: Target, timeout: Double = 10) async -> Target? {
         if case let .hostPort(h, _) = t.endpoint, case .ipv4 = h { return t }
+        // Hostnaam (bijv. Airkon.local.): alle IPv4-adressen opvragen en kijken welke echt antwoordt.
+        // Sommige printservers (Airkon) melden via Bonjour ook het adres van hun eigen wifi (172.24.1.1),
+        // dat via de router niet bereikbaar is. Dan bleef de verbinding hangen.
+        if case let .hostPort(h, port) = t.endpoint, case let .name(name, _) = h {
+            let t0 = PrintLog.now()
+            let addrs = await ipv4Addresses(of: name)
+            if !addrs.isEmpty {
+                let ok = await firstReachable(addrs, port: port)
+                PrintLog.shared.add("adres", "\(name) → \(addrs.joined(separator: ", ")); bereikbaar: \(ok ?? "geen") (\(PrintLog.ms(t0)))")
+                if let ok {
+                    return Target(endpoint: .hostPort(host: NWEndpoint.Host(ok), port: port), tls: t.tls, resource: t.resource,
+                                  formats: t.formats, label: t.label, hostHeader: t.hostHeader)
+                }
+                return nil
+            }
+        }
         let t0 = PrintLog.now()
         defer { PrintLog.shared.add("adres", "Bonjour-naam \(t.label) omzetten naar IP duurde \(PrintLog.ms(t0))") }
         let conn = NWConnection(to: t.endpoint, using: parameters(tls: false))
@@ -147,6 +163,64 @@ enum DirectIPP {
         }
         guard let ep else { return nil }
         return Target(endpoint: ep, tls: t.tls, resource: t.resource, formats: t.formats, label: t.label, hostHeader: t.hostHeader)
+    }
+
+    /// Alle IPv4-adressen van een hostnaam (ook .local via Bonjour/mDNS), hooguit `timeout` seconden.
+    static func ipv4Addresses(of host: String, timeout: Double = 6) async -> [String] {
+        let name = host.hasSuffix(".") ? String(host.dropLast()) : host
+        return await withCheckedContinuation { (cont: CheckedContinuation<[String], Never>) in
+            let once = PrintCallbacks.Once()
+            DispatchQueue.global(qos: .userInitiated).async {
+                var hints = addrinfo(ai_flags: 0, ai_family: AF_INET, ai_socktype: SOCK_STREAM, ai_protocol: IPPROTO_TCP,
+                                     ai_addrlen: 0, ai_canonname: nil, ai_addr: nil, ai_next: nil)
+                var res: UnsafeMutablePointer<addrinfo>?
+                var out: [String] = []
+                if getaddrinfo(name, nil, &hints, &res) == 0 {
+                    var p = res
+                    while let ai = p {
+                        if let sa = ai.pointee.ai_addr, ai.pointee.ai_family == AF_INET {
+                            var buf = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+                            sa.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { sin in
+                                var a = sin.pointee.sin_addr
+                                _ = inet_ntop(AF_INET, &a, &buf, socklen_t(INET_ADDRSTRLEN))
+                            }
+                            let ip = String(cString: buf)
+                            if !ip.isEmpty, !out.contains(ip) { out.append(ip) }
+                        }
+                        p = ai.pointee.ai_next
+                    }
+                    freeaddrinfo(res)
+                }
+                if once.fire() { cont.resume(returning: out) }
+            }
+            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { if once.fire() { cont.resume(returning: []) } }
+        }
+    }
+
+    /// Probeert alle adressen tegelijk (kale TCP-verbinding) en geeft het eerste dat antwoordt.
+    static func firstReachable(_ addrs: [String], port: NWEndpoint.Port, timeout: Double = 3) async -> String? {
+        await withTaskGroup(of: String?.self) { group in
+            for a in addrs { group.addTask { await tcpReachable(a, port: port, timeout: timeout) ? a : nil } }
+            for await r in group { if let r { group.cancelAll(); return r } }
+            return nil
+        }
+    }
+
+    static func tcpReachable(_ ip: String, port: NWEndpoint.Port, timeout: Double = 3) async -> Bool {
+        let conn = NWConnection(to: .hostPort(host: NWEndpoint.Host(ip), port: port), using: parameters(tls: false))
+        return await withCheckedContinuation { cont in
+            let once = PrintCallbacks.Once()
+            func done(_ v: Bool) { guard once.fire() else { return }; conn.cancel(); cont.resume(returning: v) }
+            conn.stateUpdateHandler = { state in
+                switch state {
+                case .ready: done(true)
+                case .failed, .cancelled: done(false)
+                default: break
+                }
+            }
+            conn.start(queue: .global(qos: .userInitiated))
+            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { done(false) }
+        }
     }
 
     /// Zoekt uit welke combinatie (Host-header, met/zonder versleuteling) de printserver accepteert,

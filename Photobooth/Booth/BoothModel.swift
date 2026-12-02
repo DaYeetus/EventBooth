@@ -306,9 +306,15 @@ final class BoothModel: ObservableObject {
         begin(r.kind, ev)    // zelfde soort opnieuw, zonder keuzescherm
     }
 
+    /// Tegen per ongeluk dubbel tikken: snel printen is in een paar tiende seconde klaar,
+    /// waardoor een tweede tik meteen een tweede print gaf.
+    private var lastPrintTap = Date.distantPast
+
     func printTapped() {
         touch()
+        guard Date().timeIntervalSince(lastPrintTap) > 3 else { return }
         guard let r = result, r.printAllowed, let sheet = r.sheet, printState != .printing else { return }
+        lastPrintTap = Date()
         let n = min(max(1, copies), printsLeft)
         guard n > 0 else { return }
         printState = .printing
