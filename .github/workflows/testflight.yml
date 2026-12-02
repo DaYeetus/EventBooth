@@ -79,7 +79,10 @@ jobs:
           if code != 200: print(f"::error::App Store Connect gaf {code}: {apps}"); raise SystemExit(1)
           print("API-sleutel werkt.")
           if not apps["data"]: print("::warning::Er bestaat nog geen app met bundle-ID nl.eventvrienden.photobooth in App Store Connect (Apps > + > Nieuwe app). Uploaden lukt pas als die er is.")
-          else: print("App gevonden:", apps["data"][0]["attributes"]["name"])
+          else:
+              for a in apps["data"]: print("App gevonden:", a["attributes"]["name"], "| bundle-ID:", a["attributes"]["bundleId"])
+              if all(a["attributes"]["bundleId"] != "nl.eventvrienden.photobooth" for a in apps["data"]):
+                  print("::error::De app in App Store Connect heeft een ander bundle-ID dan de iPad-app (nl.eventvrienden.photobooth). Zie de regel 'App gevonden' hierboven."); raise SystemExit(1)
           code, certs = get("/v1/certificates?limit=50")
           if code == 403: print("::error::De API-sleutel mag geen certificaten beheren. Maak in App Store Connect > Gebruikers en toegang > Integraties een sleutel met de rol Admin en zet die in de secrets."); raise SystemExit(1)
           code, ids = get("/v1/bundleIds?filter[identifier]=nl.eventvrienden.photobooth")
