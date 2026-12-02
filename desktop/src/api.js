@@ -39,6 +39,11 @@ class API {
       let json = null;
       try { json = text ? JSON.parse(text) : null; } catch (e) { /* geen JSON */ }
       if (r.ok) this.onCode(true);
+      // Pincode van het account (website › Instellingen) geldt voor alle booths
+      if (r.ok && json && json.booth && typeof json.booth.admin_pin === 'string' && /^\d{4,8}$/.test(json.booth.admin_pin)
+          && json.booth.admin_pin !== this.store.get().adminPin) {
+        this.store.set({ adminPin: json.booth.admin_pin });
+      }
       else if ([401, 403, 409].includes(r.status) && json && ['invalid_code', 'account_disabled', 'in_use'].includes(json.code)) this.onCode(false, json.error);
       if (!r.ok) {
         const msg = (json && json.error) || (r.status === 404 ? 'Niet gevonden (404). Klopt het server-adres? Of is de website nog niet bijgewerkt?' :

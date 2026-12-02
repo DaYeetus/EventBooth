@@ -495,17 +495,12 @@
       '<div class="card"><h2>Uploads en opslag</h2><p>Nog te uploaden: <strong>' + S.pendingUploads + '</strong>' + (S.uploadError ? ' · <span class="err">' + esc(S.uploadError) + '</span>' : '') + '</p>' +
       '<div class="row"><button class="btn sec" id="o-clean">Nu opruimen wat al online staat</button><span id="o-cres" class="hint"></span></div>' +
       '<p class="hint">Originele foto\'s blijven op deze computer tot 1 dag na het event, en worden pas verwijderd als de website bevestigt dat alles er staat.</p></div>' +
-      '<div class="card"><h2>Pincode beheer</h2><input type="password" id="o-pin" placeholder="Nieuwe pincode (4–8 cijfers)"><div class="row"><button class="btn sec" id="o-pinsave">Wijzigen</button><span id="o-pres"></span></div></div>' +
+      '<div class="card"><h2>Pincode beheer</h2><p class="muted">De pincode geldt voor alle booths van je account. Wijzigen doe je op de website bij Instellingen › Booths.</p></div>' +
       '<div class="card"><h2>Logboek</h2><div class="row"><button class="btn sec" id="o-log">Vernieuwen</button><button class="btn sec" id="o-logup">Online zetten</button><span id="o-lres" class="hint"></span></div><pre id="o-logtext"></pre></div>' +
       '<div class="card"><button class="btn danger" id="o-quit">App afsluiten</button></div>';
     $('o-kiosk').checked = !!S.settings.kiosk;
     $('o-kiosk').onchange = function () { save({ kiosk: $('o-kiosk').checked }); };
     $('o-clean').onclick = async function () { $('o-cres').textContent = 'Bezig…'; $('o-cres').textContent = await window.pb.cleanup(); };
-    $('o-pinsave').onclick = function () {
-      var v = $('o-pin').value.trim();
-      if (!/^\d{4,8}$/.test(v)) { $('o-pres').innerHTML = '<span class="err">4 tot 8 cijfers</span>'; return; }
-      save({ adminPin: v }).then(function () { $('o-pres').innerHTML = '<span class="ok">Gewijzigd</span>'; $('o-pin').value = ''; });
-    };
     async function loadLog() { var t = await window.pb.getLog(); $('o-logtext').textContent = t; $('o-logtext').scrollTop = 1e9; }
     $('o-log').onclick = loadLog;
     $('o-logup').onclick = async function () { $('o-lres').textContent = await window.pb.uploadLog(); };
