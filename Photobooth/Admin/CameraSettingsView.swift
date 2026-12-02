@@ -8,7 +8,10 @@ struct CameraSettingsView: View {
     @EnvironmentObject var led: LEDController
     @EnvironmentObject var store: EventStore
 
-    @State private var flashOn = false
+    @State private var flashOn = true
+    @State private var flashBrightness = 6
+    @State private var saveTask: Task<Void, Never>?
+    @State private var saveNote: String?
     @State private var testShot: UIImage?
 
     private let shutterOptions: [Double] = [15, 20, 30, 40, 50, 60, 80, 100, 125, 160, 200, 250, 320, 400, 500, 640, 800, 1000]
@@ -32,9 +35,16 @@ struct CameraSettingsView: View {
                 Text(liveValues)
                     .font(.footnote.monospacedDigit())
                     .foregroundStyle(.secondary)
+                if store.current != nil {
+                    HStack {
+                        Stepper("Flits-helderheid: \(flashBrightness)", value: $flashBrightness, in: 0...6)
+                            .frame(maxWidth: 320)
+                        if let saveNote { Text(saveNote).font(.caption).foregroundStyle(.secondary) }
+                    }
+                }
                 HStack {
                     Toggle("Flits aan tijdens afstellen", isOn: $flashOn)
-                        .disabled(store.current == nil || !led.isReady)
+                        .disabled(store.current == nil)
                     Button {
                         Task { testShot = await camera.capture() }
                     } label: {
@@ -110,7 +120,27 @@ struct CameraSettingsView: View {
             .frame(width: 430)
         }
         .navigationTitle("Camera")
-        .onAppear { camera.apply(settings.camera) }
+        .onAppear {
+            camera.apply(settings.camera)
+            // Flits meteen aan: afstellen gebeurt met het licht van de foto
+            if let ev = store.current {
+                flashBrightness = ev.settings.led.flashBrightness
+                if flashOn { led.flashOn(ev.settings.led) }
+            }
+        }
+        .onChange(of: flashBrightness) { _, v in
+            guard var s = store.current?.settings.led, s.flashBrightness != v else { return }
+            s.flashBrightness = v
+            if flashOn { led.flashOn(s) }
+            saveNote = "Opslaan…"
+            saveTask?.cancel()
+            saveTask = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 800_000_000)
+                if Task.isCancelled { return }
+                do { try await store.saveLED(s, settings: settings); saveNote = "Opgeslagen" }
+                catch { saveNote = error.localizedDescription }
+            }
+        }
         .onChange(of: settings.camera) { _, new in camera.apply(new) }
         .onChange(of: flashOn) { _, on in
             guard let ev = store.current else { return }

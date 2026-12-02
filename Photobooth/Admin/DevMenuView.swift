@@ -111,6 +111,7 @@ struct DevMenuView: View {
             }
 
             Section("Printen (test)") {
+                PrinterControls(developer: true)
                 Toggle("Snel printen (direct naar de printserver)", isOn: Binding(
                     get: { printer.directEnabled }, set: { printer.directEnabled = $0 }))
                 if let m = printer.lastMethod { Text("Laatste print: \(m)").font(.footnote).foregroundStyle(.secondary) }

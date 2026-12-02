@@ -101,17 +101,6 @@ struct ReviewView: View {
             Text("Scan met je telefoon\nvoor je foto")
                 .font(.system(size: 22, weight: .bold, design: .rounded))
                 .multilineTextAlignment(.center)
-            // Direct terug naar het startscherm zodra de QR gescand is
-            Button { booth.finishSession() } label: {
-                Label("Klaar", systemImage: "checkmark")
-                    .font(.system(size: 22, weight: .bold, design: .rounded))
-                    .padding(.horizontal, 34)
-                    .padding(.vertical, 14)
-                    .background(Capsule().stroke(textColor.opacity(0.7), lineWidth: 2))
-            }
-            .buttonStyle(.plain)
-            .disabled(booth.printState == .printing)
-            .opacity(booth.printState == .printing ? 0.4 : 1)
         }
     }
 
@@ -172,15 +161,28 @@ struct ReviewView: View {
                         .foregroundStyle(textColor.opacity(0.6))
                 }
 
-                if r.allowRetake && booth.printedThisSession == 0 && booth.printState != .printing {
-                    Button { booth.retake() } label: {
-                        Label("Opnieuw", systemImage: "arrow.counterclockwise")
+                HStack(spacing: 16) {
+                    if r.allowRetake && booth.printedThisSession == 0 && booth.printState != .printing {
+                        Button { booth.retake() } label: {
+                            Label("Opnieuw", systemImage: "arrow.counterclockwise")
+                                .font(.system(size: 22, weight: .bold, design: .rounded))
+                                .padding(.horizontal, 30)
+                                .padding(.vertical, 14)
+                                .background(Capsule().stroke(textColor.opacity(0.6), lineWidth: 2))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    // Direct terug naar het startscherm
+                    Button { booth.finishSession() } label: {
+                        Label("Klaar", systemImage: "checkmark")
                             .font(.system(size: 22, weight: .bold, design: .rounded))
-                            .padding(.horizontal, 30)
+                            .padding(.horizontal, 34)
                             .padding(.vertical, 14)
-                            .background(Capsule().stroke(textColor.opacity(0.6), lineWidth: 2))
+                            .background(Capsule().stroke(textColor.opacity(0.7), lineWidth: 2))
                     }
                     .buttonStyle(.plain)
+                    .disabled(booth.printState == .printing)
+                    .opacity(booth.printState == .printing ? 0.4 : 1)
                 }
             }
         }

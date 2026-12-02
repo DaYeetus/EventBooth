@@ -33,6 +33,8 @@ struct PrinterControls: View {
     @EnvironmentObject var printer: PrintService
     @EnvironmentObject var store: EventStore
     var compact = false
+    /// Ontwikkelaarsmenu: testprints, verbinding controleren en printer via IP-adres
+    var developer = false
     @State private var busy = false
     @State private var message: String?
     @State private var shared = false
@@ -70,11 +72,11 @@ struct PrinterControls: View {
                 printer.pickPrinter(profile, from: v, rect: CGRect(x: v.bounds.midX, y: v.bounds.midY, width: 1, height: 1))
             }
         }
-        if !compact { Button("Printer van DSLR-laptop…") { shared = true } }
-        if printer.printerName(profile) != nil {
+        if !compact && !developer { Button("Printer van DSLR-laptop…") { shared = true } }
+        if developer, printer.printerName(profile) != nil {
             Button("Zelfde printer via IP-adres…") { ipText = ""; askIP = true }
             Button("Testprint") { Task { await testPrint() } }.disabled(busy)
-            if !compact { Button("Testprint met printvenster") { testPrintDialog() }.disabled(busy) }
+            Button("Testprint met printvenster") { testPrintDialog() }.disabled(busy)
             Button("Verbinding controleren") {
                 Task {
                     busy = true
@@ -82,7 +84,9 @@ struct PrinterControls: View {
                     busy = false
                 }
             }.disabled(busy)
-            if !compact { Button("Vergeten", role: .destructive) { printer.forgetPrinter(profile) } }
+        }
+        if !compact && !developer && printer.printerName(profile) != nil {
+            Button("Vergeten", role: .destructive) { printer.forgetPrinter(profile) }
         }
         if busy { ProgressView() }
         if let message { Text(message).font(.footnote).textSelection(.enabled) }
