@@ -226,6 +226,9 @@ final class LEDController: NSObject, ObservableObject {
 
     override init() {
         super.init()
+        NotificationCenter.default.addObserver(forName: .pbLEDStrip, object: nil, queue: .main) { [weak self] _ in
+            self?.applyAccountStrip()
+        }
         central = CBCentralManager(delegate: self, queue: .main)
     }
 
@@ -400,6 +403,21 @@ final class LEDController: NSObject, ObservableObject {
             powerOn.toggle()
             send(powerOn ? SP107E.powerOn : SP107E.powerOff)
         }
+    }
+
+    /// Strip-instellingen van het account (website › Instellingen) één keer naar deze module sturen,
+    /// alleen als "naar de controller sturen" aan staat en er iets veranderd is.
+    func applyAccountStrip() {
+        guard isReady, let s = BoothAccount.ledStrip, s.managed, let id = peripheral?.identifier else { return }
+        let chip = type == .sp107e ? s.sp107eChip : s.sp105eType
+        let order = type == .sp107e ? s.sp107eOrder : s.sp105eOrder
+        let key = "\(type.rawValue)-\(s.pixels)-\(chip)-\(order)"
+        let defaultsKey = "ledStripApplied_" + id.uuidString
+        guard UserDefaults.standard.string(forKey: defaultsKey) != key else { return }
+        configureStrip(pixels: s.pixels, chip: chip, order: order)
+        UserDefaults.standard.set(key, forKey: defaultsKey)
+        PrintLog.shared.add("led", "strip ingesteld vanaf de website: \(key)")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.reapplyScene() }
     }
 
     /// Strip instellen: aantal LEDs, type LED en kleurvolgorde (indexen uit de lijst van het type controller)
@@ -686,6 +704,7 @@ extension LEDController: CBCentralManagerDelegate, CBPeripheralDelegate {
         if ch.properties.contains(.notify) { peripheral.setNotifyValue(true, for: ch) }
         state = .connected
         resetKnownState()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.applyAccountStrip() }
 
         switch type {
         case .sp105e:

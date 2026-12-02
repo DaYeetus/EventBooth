@@ -99,9 +99,6 @@ struct AdminView: View {
                         NavigationLink { EventEditView() } label: {
                             Label("Event bewerken (gegevens, startscherm, printje)", systemImage: "square.and.pencil")
                         }
-                        NavigationLink { EventLEDView() } label: {
-                            Label("LED-ring van dit event instellen", systemImage: "sparkles")
-                        }
                     }
                     if let err = store.lastError {
                         Text(err).font(.footnote).foregroundStyle(.red)
@@ -119,7 +116,7 @@ struct AdminView: View {
                     NavigationLink { CameraSettingsView() } label: {
                         Label("Camera (witbalans, belichting, zoom)", systemImage: "camera")
                     }
-                    NavigationLink { LEDSettingsView() } label: {
+                    NavigationLink { EventLEDView() } label: {
                         HStack {
                             Label("LED-ring", systemImage: "circle.dashed")
                             Spacer()
@@ -171,8 +168,10 @@ struct AdminView: View {
                     Text("Foto's worden 1 dag na het event automatisch van de iPad verwijderd, maar alleen als de website heeft bevestigd dat álles er staat. Op de server blijven ze bewaard tot de ingestelde termijn (standaard 60 dagen).")
                 }
 
-                Section("Beveiliging") {
-                    NavigationLink("Pincode wijzigen") { PinChangeView() }
+                Section {
+                    Label("Pincode beheermenu", systemImage: "lock")
+                } header: { Text("Beveiliging") } footer: {
+                    Text("De pincode geldt voor alle booths van je account. Wijzigen doe je op de website bij Instellingen › Booths; de iPad neemt hem over bij de volgende synchronisatie.")
                 }
 
                 Section {

@@ -8,6 +8,13 @@ struct RingConfig: Equatable {
     var brightness: Int = 5             // 0–6
     var effect: String = "rainbow"
     var speed: Int = 5                  // 1–10
+    var pattern: Int? = nil             // ingebouwd loopje met echte opname
+    var patternSpeed: Int = 3           // snelheid op de ring (0–6)
+
+    /// Echte opname van een ingebouwd loopje
+    static func recorded(_ n: Int, speed: Int, brightness: Int = 6) -> RingConfig {
+        RingConfig(mode: "preview", brightness: brightness, pattern: n, patternSpeed: speed)
+    }
 
     /// Voorbeeld van een ingebouwd loopje
     static func preview(_ p: LEDPreview, brightness: Int) -> RingConfig {
@@ -17,6 +24,9 @@ struct RingConfig: Equatable {
     /// Wat de ring van een event op het startscherm doet
     static func event(_ s: LEDSettings, favorites: [APIClient.LEDFavorite]) -> RingConfig {
         if s.idleMode == "animation" {
+            if RecordedPatterns.shared.has(s.animation) {
+                return recorded(s.animation, speed: s.animationSpeed, brightness: s.idleBrightness)
+            }
             let p = favorites.first { $0.number == s.animation }?.preview ?? LEDPreview()
             return preview(p, brightness: s.idleBrightness)
         }
@@ -45,10 +55,11 @@ struct LEDPreview: Codable, Equatable, Hashable {
 /// De ovale LED-ring van de Salsa, op het scherm nagebootst.
 struct VirtualRingView: View {
     var config: RingConfig
+    var fps: Double = 30
     @State private var start = Date()
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30)) { tl in
+        TimelineView(.animation(minimumInterval: 1.0 / fps)) { tl in
             Canvas { ctx, size in
                 draw(ctx, size: size, t: max(0, tl.date.timeIntervalSince(start)))
             }
@@ -187,6 +198,9 @@ enum RingFrame {
     }
 
     static func compute(_ cfg: RingConfig, t: Double, n N: Int) -> RingFrame {
+        if let p = cfg.pattern, let leds = RecordedPatterns.shared.leds(p, t: t, speed: cfg.patternSpeed, n: N) {
+            return .leds(leds)
+        }
         let parsed = (cfg.colors.isEmpty ? ["#ffffff"] : cfg.colors).map(RingColor.parse)
         var real = parsed.compactMap { $0 }
         if real.isEmpty { real = [.white] }

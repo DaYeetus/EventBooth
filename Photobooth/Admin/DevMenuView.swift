@@ -102,6 +102,14 @@ struct DevMenuView: View {
                 Text("Elke stap van een print met de tijd in milliseconden: printknop, JPEG, adres, verbinden, versturen en het antwoord van de printserver; plus de 'ping' elke 20 s. Online te bekijken via Instellingen › Ontwikkelaar op de website. Ook als bestand in Bestanden › Op mijn iPad › Photobooth › printlog.txt.")
             }
 
+            Section {
+                NavigationLink { AnimationBrowserView() } label: {
+                    Label("Loopjes bekijken en benoemen", systemImage: "sparkles")
+                }
+            } header: { Text("LED-ring") } footer: {
+                Text("Blader door alle loopjes van de module en geef de mooie een naam. Ze verschijnen dan in de keuzelijst op de website.")
+            }
+
             Section("Printen (test)") {
                 Toggle("Snel printen (direct naar de printserver)", isOn: Binding(
                     get: { printer.directEnabled }, set: { printer.directEnabled = $0 }))

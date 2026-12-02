@@ -36,50 +36,11 @@ struct QuickSettingsView: View {
             }
 
             if !settings.isStation {
+                LEDConnectionSection()
                 Section {
-                    Toggle(isOn: $settings.ledEnabled) { Label("LED-ring gebruiken", systemImage: "circle.dashed") }
-                    if settings.ledEnabled {
-                        HStack {
-                            Text("Status")
-                            Spacer()
-                            Text(led.state.text).foregroundStyle(led.state == .connected ? .green : .secondary)
-                        }
-                        if let name = led.deviceName {
-                            HStack { Text("Module"); Spacer(); Text(name).foregroundStyle(.secondary) }
-                        }
-                        if led.state == .scanning {
-                            Button("Stop met zoeken") { led.stopScan() }
-                        } else {
-                            Button(led.state == .connected ? "Andere LED-module kiezen" : "Zoek LED-module") { led.startScan() }
-                        }
-                        let modules = led.discovered.filter { $0.likely }
-                        ForEach(modules) { d in
-                            Button {
-                                led.pair(d)
-                            } label: {
-                                HStack {
-                                    Image(systemName: "lightbulb.led.fill")
-                                    VStack(alignment: .leading) {
-                                        Text(d.name)
-                                        if d.connectedElsewhere {
-                                            Text("Verbonden met een andere app (bijv. Fiesta)").font(.caption).foregroundStyle(.secondary)
-                                        }
-                                    }
-                                    Spacer()
-                                    if !d.connectedElsewhere { Text("\(d.rssi) dBm").font(.caption).foregroundStyle(.secondary) }
-                                }
-                            }
-                        }
-                        if led.state == .scanning && modules.isEmpty {
-                            HStack { ProgressView(); Text("Zoeken naar LED-modules…").foregroundStyle(.secondary) }
-                        }
-                        if store.current != nil {
-                            NavigationLink("Huidige event-instellingen") { EventLEDView() }
-                        }
-                        NavigationLink("Meer LED-instellingen") { LEDSettingsView() }
+                    NavigationLink { EventLEDView() } label: {
+                        Label("Verlichting van dit event instellen", systemImage: "sparkles")
                     }
-                } header: { Text("LED-ring") } footer: {
-                    Text("Alleen LED-modules worden getoond (geen tv's, telefoons of speakers). Staat de module er niet bij? Kijk bij Meer LED-instellingen.")
                 }
             }
 

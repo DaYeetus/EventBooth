@@ -21,15 +21,17 @@ struct EventLEDView: View {
     private var animationRange: ClosedRange<Int> { led.type == .sp107e ? 1...180 : 0...200 }
 
     var body: some View {
-        Group {
+        Form {
+            LEDConnectionSection()
             if let ev = store.current, draft != nil {
-                form(ev)
+                eventSections(ev)
             } else {
-                ContentUnavailableView("Geen event gekozen", systemImage: "circle.dashed",
-                                       description: Text("Kies eerst een event in het beheermenu."))
+                Section("Verlichting") {
+                    Text("Kies eerst een event; de verlichting stel je per event in.").foregroundStyle(.secondary)
+                }
             }
         }
-        .navigationTitle("LED-ring van dit event")
+        .navigationTitle("LED-ring")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) { statusPill }
         }
@@ -46,16 +48,7 @@ struct EventLEDView: View {
     // MARK: Formulier
 
     @ViewBuilder
-    private func form(_ ev: EventConfig) -> some View {
-        Form {
-            if !led.isReady {
-                Section {
-                    Label("LED-ring niet verbonden (\(led.state.text)). Je kunt wel instellen; het voorbeeld zie je zodra de ring verbonden is.",
-                          systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.orange)
-                }
-            }
-
+    private func eventSections(_ ev: EventConfig) -> some View {
             if let d = draft {
                 Section {
                     HStack {
@@ -64,11 +57,7 @@ struct EventLEDView: View {
                             .frame(height: 280)
                         Spacer()
                     }
-                    if d.idleMode == "animation", favorites.first(where: { $0.number == d.animation })?.has_preview != true {
-                        Text("Van dit loopje is nog geen voorbeeld bewaard; je ziet een standaard regenboog. Stel het voorbeeld in bij 'Alle loopjes bekijken en benoemen'.")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
-                } header: { Text("Voorbeeld") }
+                } header: { Text("Verlichting van \(ev.name)") }
             }
 
             Section {
@@ -103,19 +92,10 @@ struct EventLEDView: View {
             } header: { Text("Aftellen") } footer: {
                 Text("De flits (kleur, helderheid, vooraf en na de foto) stel je in op de website bij het event › LED-ring. De booth flitst altijd met die instelling.")
             }
-        }
     }
 
     @ViewBuilder
     private var animationSection: some View {
-        if !favorites.isEmpty {
-            Picker("Favoriet", selection: binding(\.animation)) {
-                if !favorites.contains(where: { $0.number == draft?.animation }) {
-                    Text("Nr. \(draft?.animation ?? 0)").tag(draft?.animation ?? 0)
-                }
-                ForEach(favorites) { f in Text("\(f.name) (\(f.number))").tag(f.number) }
-            }
-        }
         HStack {
             Text("Loopje nr.")
             Spacer()
@@ -128,7 +108,46 @@ struct EventLEDView: View {
                 .buttonStyle(.borderless)
         }
         Stepper("Snelheid: \(draft?.animationSpeed ?? 0)", value: binding(\.animationSpeed), in: 0...6)
-        NavigationLink("Alle loopjes bekijken en benoemen") { AnimationBrowserView() }
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Alle loopjes (echte opnames van de ring). Tik om te kiezen.").font(.footnote).foregroundStyle(.secondary)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 8)], spacing: 8) {
+                        ForEach(RecordedPatterns.shared.numbers, id: \.self) { n in
+                            Button {
+                                guard var d = draft else { return }
+                                d.animation = n
+                                draft = d
+                                changed()
+                            } label: {
+                                VStack(spacing: 2) {
+                                    VirtualRingView(config: .recorded(n, speed: draft?.animationSpeed ?? 3), fps: 12)
+                                        .frame(height: 110)
+                                    Text(label(n)).font(.caption2).lineLimit(1)
+                                }
+                                .padding(4)
+                                .background(RoundedRectangle(cornerRadius: 10)
+                                    .fill(Color(red: 0.07, green: 0.05, blue: 0.21)))
+                                .overlay(RoundedRectangle(cornerRadius: 10)
+                                    .stroke(draft?.animation == n ? Color.green : .clear, lineWidth: 3))
+                                .foregroundStyle(.white)
+                            }
+                            .buttonStyle(.plain)
+                            .id(n)
+                        }
+                    }
+                    .padding(6)
+                }
+                .frame(height: 430)
+                .background(RoundedRectangle(cornerRadius: 12).fill(Color(red: 0.05, green: 0.04, blue: 0.17)))
+                .onAppear { if let n = draft?.animation { proxy.scrollTo(n, anchor: .center) } }
+            }
+        }
+    }
+
+    private func label(_ n: Int) -> String {
+        if let f = favorites.first(where: { $0.number == n }) { return "\(n) · \(f.name)" }
+        return "nr. \(n)"
     }
 
     @ViewBuilder

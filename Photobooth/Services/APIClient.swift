@@ -71,6 +71,7 @@ struct APIClient {
         let (data, resp) = try await Self.session.data(for: request("api/v1/ping"))
         try check(data, resp)
         let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        BoothAccount.received(obj?["booth"])
         let device = obj?["device"] as? String ?? "?"
         let account = obj?["account"] as? String ?? ""
         return account.isEmpty ? device : "\(device) · \(account)"
@@ -93,6 +94,7 @@ struct APIClient {
     func eventData(id: Int) async throws -> Data {
         let (data, resp) = try await Self.session.data(for: request("api/v1/events/\(id)"))
         try check(data, resp)
+        if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] { BoothAccount.received(obj["booth"]) }
         return data
     }
 

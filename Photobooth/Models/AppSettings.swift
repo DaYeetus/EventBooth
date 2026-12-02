@@ -86,6 +86,13 @@ final class AppSettings: ObservableObject {
     /// een geaccepteerde code haalt hem er weer uit. (Geen internet verandert niets.)
     func watchCodeStatus() {
         guard codeObservers.isEmpty else { return }
+        // Pincode van het account (website › Instellingen) geldt voor alle booths
+        codeObservers.append(NotificationCenter.default.addObserver(forName: .pbBoothPin, object: nil, queue: .main) { [weak self] n in
+            MainActor.assumeIsolated {
+                guard let self, let pin = n.object as? String, pin.count >= 4, pin != self.adminPin else { return }
+                self.adminPin = pin
+            }
+        })
         codeObservers.append(NotificationCenter.default.addObserver(forName: .pbCodeRejected, object: nil, queue: .main) { [weak self] n in
             MainActor.assumeIsolated {
                 guard let self else { return }
@@ -133,4 +140,43 @@ extension Notification.Name {
     /// De website weigerde de code (object: melding voor de gebruiker)
     static let pbCodeRejected = Notification.Name("pbCodeRejected")
     static let pbCodeAccepted = Notification.Name("pbCodeAccepted")
+    /// Pincode van het account (object: String)
+    static let pbBoothPin = Notification.Name("pbBoothPin")
+    /// LED-strip-instellingen van het account zijn binnen
+    static let pbLEDStrip = Notification.Name("pbLEDStrip")
+}
+
+/// Instellingen die op de website per account gelden voor alle booths (pincode, LED-strip)
+enum BoothAccount {
+    struct LEDStrip: Codable, Equatable {
+        var managed: Bool
+        var pixels: Int
+        var sp105eType: Int
+        var sp105eOrder: Int
+        var sp107eChip: Int
+        var sp107eOrder: Int
+        enum CodingKeys: String, CodingKey {
+            case managed, pixels
+            case sp105eType = "sp105e_type", sp105eOrder = "sp105e_order", sp107eChip = "sp107e_chip", sp107eOrder = "sp107e_order"
+        }
+    }
+
+    static var ledStrip: LEDStrip? {
+        guard let d = UserDefaults.standard.data(forKey: "boothLedStrip") else { return nil }
+        return try? JSONDecoder().decode(LEDStrip.self, from: d)
+    }
+
+    /// `obj` = het "booth"-object uit /ping of een event
+    static func received(_ obj: Any?) {
+        guard let b = obj as? [String: Any] else { return }
+        if let pin = b["admin_pin"] as? String {
+            DispatchQueue.main.async { NotificationCenter.default.post(name: .pbBoothPin, object: pin) }
+        }
+        if let strip = b["led_strip"], let data = try? JSONSerialization.data(withJSONObject: strip),
+           (try? JSONDecoder().decode(LEDStrip.self, from: data)) != nil,
+           data != UserDefaults.standard.data(forKey: "boothLedStrip") {
+            UserDefaults.standard.set(data, forKey: "boothLedStrip")
+            DispatchQueue.main.async { NotificationCenter.default.post(name: .pbLEDStrip, object: nil) }
+        }
+    }
 }
