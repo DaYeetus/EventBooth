@@ -274,7 +274,7 @@ final class LEDController: NSObject, ObservableObject {
     func pair(_ led: DiscoveredLED) {
         central.stopScan()
         if let p = peripheral, p.identifier != led.id { central.cancelPeripheralConnection(p) }
-        if let guess = LEDControllerType.guess(from: led.name) { type = guess }
+        resolveType(name: led.name)
         savedId = led.id
         onPairedChange?(led.id.uuidString)
         peripheral = led.peripheral
@@ -403,6 +403,13 @@ final class LEDController: NSObject, ObservableObject {
             powerOn.toggle()
             send(powerOn ? SP107E.powerOn : SP107E.powerOff)
         }
+    }
+
+    /// Type module bepalen: vast ingesteld op de website (Instellingen › Booths), anders automatisch uit de naam
+    /// (S4-… en …107… = SP107E/Salsa, …105… = SP105E).
+    func resolveType(name: String?) {
+        if let forced = BoothAccount.ledModule { type = forced; return }
+        if let name, let guess = LEDControllerType.guess(from: name) { type = guess }
     }
 
     /// Strip-instellingen van het account (website › Instellingen) één keer naar deze module sturen,
@@ -646,6 +653,7 @@ extension LEDController: CBCentralManagerDelegate, CBPeripheralDelegate {
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         deviceName = peripheral.name
+        resolveType(name: peripheral.name)
         peripheral.delegate = self
         peripheral.discoverServices(nil)   // alles, zodat ook afwijkende modules gevonden worden
     }

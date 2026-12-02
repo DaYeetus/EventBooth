@@ -170,9 +170,17 @@ enum BoothAccount {
         return try? JSONDecoder().decode(LEDStrip.self, from: d)
     }
 
+    /// Type LED-module vast ingesteld op de website (nil = automatisch op basis van de naam)
+    static var ledModule: LEDControllerType? {
+        UserDefaults.standard.string(forKey: "boothLedModule").flatMap(LEDControllerType.init(rawValue:))
+    }
+
     /// `obj` = het "booth"-object uit /ping of een event
     static func received(_ obj: Any?) {
         guard let b = obj as? [String: Any] else { return }
+        if let m = b["led_module"] as? String {
+            UserDefaults.standard.set(m == "auto" ? nil : m, forKey: "boothLedModule")
+        }
         if let pin = b["admin_pin"] as? String {
             DispatchQueue.main.async { NotificationCenter.default.post(name: .pbBoothPin, object: pin) }
         }

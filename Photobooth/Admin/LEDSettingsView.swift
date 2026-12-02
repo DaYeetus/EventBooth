@@ -7,7 +7,6 @@ struct LEDConnectionSection: View {
     @EnvironmentObject var settings: AppSettings
     @EnvironmentObject var led: LEDController
     @State private var showAllDevices = false
-    @State private var showDiagnostics = false
 
     var body: some View {
         Section {
@@ -21,8 +20,8 @@ struct LEDConnectionSection: View {
                 if let name = led.deviceName {
                     HStack { Text("Module"); Spacer(); Text(name).foregroundStyle(.secondary) }
                 }
-                Picker("Type module", selection: $led.type) {
-                    ForEach(LEDControllerType.allCases) { t in Text(t.title).tag(t) }
+                if led.deviceName != nil {
+                    HStack { Text("Type"); Spacer(); Text(led.type.title).foregroundStyle(.secondary) }
                 }
                 if led.state == .scanning {
                     Button("Stop met zoeken") { led.stopScan() }
@@ -51,17 +50,12 @@ struct LEDConnectionSection: View {
                 if led.state == .scanning || !led.discovered.isEmpty {
                     Toggle("Ook andere Bluetooth-apparaten tonen", isOn: $showAllDevices).font(.footnote)
                 }
-                if !led.diagnostics.isEmpty {
-                    DisclosureGroup("Technische gegevens van de module", isExpanded: $showDiagnostics) {
-                        Text(led.diagnostics).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
-                    }
-                }
                 if led.state != .notPaired {
                     Button("Module vergeten", role: .destructive) { led.forget() }
                 }
             }
         } header: { Text("LED-module") } footer: {
-            Text("Zie je de Salsa-module (S4-…) niet? Open even Fiesta zodat de module verbonden is, zoek hier opnieuw, koppel hem en sluit Fiesta daarna helemaal af. Aantal LEDs en type strip stel je online in bij Instellingen.")
+            Text("Zie je de Salsa-module (S4-…) niet? Open even Fiesta zodat de module verbonden is, zoek hier opnieuw, koppel hem en sluit Fiesta daarna helemaal af. Het type module wordt automatisch herkend; aantal LEDs, type strip en eventueel een vast type module stel je online in bij Instellingen › Booths.")
         }
         .onChange(of: settings.ledEnabled) { _, on in led.enabled = on }
     }
