@@ -36,9 +36,25 @@ struct AdminView: View {
         }
     }
 
+    @State private var showQuick = false
+
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    NavigationLink { EventPickerView(onPicked: { showQuick = true }) } label: {
+                        HStack(spacing: 14) {
+                            Image(systemName: "calendar").font(.system(size: 30)).foregroundStyle(.tint)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Event kiezen").font(.title2.bold())
+                                Text(store.current?.name ?? "Nog geen event gekozen")
+                                    .font(.subheadline).foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.vertical, 8)
+                    }
+                }
+
                 Section {
                     NavigationLink { QuickSettingsView() } label: {
                         Label("Snelle instellingen", systemImage: "bolt.fill")
@@ -99,7 +115,6 @@ struct AdminView: View {
                     } else {
                         Text("Nog geen event gekozen").foregroundStyle(.secondary)
                     }
-                    NavigationLink("Event kiezen") { EventPickerView() }
                     if store.current != nil {
                         NavigationLink { EventEditView() } label: {
                             Label("Event bewerken (gegevens, startscherm, printje)", systemImage: "square.and.pencil")
@@ -188,6 +203,7 @@ struct AdminView: View {
                 }
             }
             .navigationTitle("Beheer")
+            .navigationDestination(isPresented: $showQuick) { QuickSettingsView() }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Naar photobooth") { dismiss() }.bold()
@@ -319,6 +335,8 @@ struct ServerSettingsView: View {
 
 @MainActor
 struct EventPickerView: View {
+    /// Wordt aangeroepen nadat een event gekozen en geladen is (bijv. om Snelle instellingen te openen)
+    var onPicked: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var settings: AppSettings
     @EnvironmentObject var store: EventStore
@@ -428,7 +446,13 @@ struct EventPickerView: View {
                 Button {
                     Task {
                         await store.sync(id: ev.id, settings: settings)
-                        if store.current?.id == ev.id { dismiss() }
+                        if store.current?.id == ev.id {
+                            dismiss()
+                            if let onPicked {
+                                try? await Task.sleep(nanoseconds: 450_000_000)
+                                onPicked()
+                            }
+                        }
                     }
                 } label: {
                     HStack(spacing: 14) {
