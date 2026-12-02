@@ -71,7 +71,6 @@ struct StationView: View {
     @State private var selected: StationSession?
     @State private var showPin = false
     @State private var pinOK = false
-    @State private var showAdmin = false
 
     var body: some View {
         ZStack {
@@ -107,10 +106,10 @@ struct StationView: View {
         .onAppear { restart() }
         .onChange(of: store.current?.id) { _, _ in restart() }
         .onDisappear { model.stop() }
-        .sheet(isPresented: $showPin, onDismiss: { if pinOK { showAdmin = true } }) {
+        .sheet(isPresented: $showPin, onDismiss: { if pinOK { settings.adminOpen = true } }) {
             PinView(pin: settings.adminPin) { ok in pinOK = ok; showPin = false }
         }
-        .fullScreenCover(isPresented: $showAdmin, onDismiss: { restart() }) { AdminView() }
+        .onReceive(NotificationCenter.default.publisher(for: .pbAdminClosed)) { _ in restart() }
     }
 
     private func restart() {

@@ -65,6 +65,12 @@ struct RootView: View {
                 BoothView()
             }
         }
+            .fullScreenCover(isPresented: $settings.adminOpen, onDismiss: {
+                if !settings.isStation { booth.enterIdle() }
+                NotificationCenter.default.post(name: .pbAdminClosed, object: nil)
+            }) {
+                AdminView()
+            }
             .onAppear(perform: startUp)
             .onChange(of: store.current) { _, _ in
                 if !settings.isStation && !booth.isBusy { booth.enterIdle() }

@@ -55,6 +55,8 @@ final class AppSettings: ObservableObject {
     /// "booth" = photobooth met camera, "station" = deelstation (foto's terugkijken, QR en printen)
     @Published var deviceMode: String { didSet { defaults.set(deviceMode, forKey: "deviceMode") } }
     var isStation: Bool { deviceMode == "station" }
+    /// Beheermenu open (op het hoogste niveau getoond, zodat het open blijft bij wisselen photobooth/deelstation)
+    @Published var adminOpen = false
 
     init() {
         serverURL = defaults.string(forKey: "serverURL") ?? "https://www.eventvrienden.nl/Photobooth"
@@ -144,6 +146,8 @@ extension Notification.Name {
     static let pbBoothPin = Notification.Name("pbBoothPin")
     /// LED-strip-instellingen van het account zijn binnen
     static let pbLEDStrip = Notification.Name("pbLEDStrip")
+    /// Beheermenu is gesloten
+    static let pbAdminClosed = Notification.Name("pbAdminClosed")
 }
 
 /// Instellingen die op de website per account gelden voor alle booths (pincode, LED-strip)

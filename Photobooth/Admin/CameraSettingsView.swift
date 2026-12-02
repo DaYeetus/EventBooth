@@ -35,13 +35,6 @@ struct CameraSettingsView: View {
                 Text(liveValues)
                     .font(.footnote.monospacedDigit())
                     .foregroundStyle(.secondary)
-                if store.current != nil {
-                    HStack {
-                        Stepper("Flits-helderheid: \(flashBrightness)", value: $flashBrightness, in: 0...6)
-                            .frame(maxWidth: 320)
-                        if let saveNote { Text(saveNote).font(.caption).foregroundStyle(.secondary) }
-                    }
-                }
                 HStack {
                     Toggle("Flits aan tijdens afstellen", isOn: $flashOn)
                         .disabled(store.current == nil)
@@ -109,6 +102,16 @@ struct CameraSettingsView: View {
                 Section("Kadrering") {
                     labeledSlider("Zoom", value: $settings.camera.zoom, range: 1...max(1.01, camera.ranges.maxZoom), step: 0.05,
                                   text: String(format: "%.2f×", Double(settings.camera.zoom)))
+                }
+
+                if store.current != nil {
+                    Section {
+                        labeledSlider("Flits-helderheid", value: Binding(
+                            get: { Double(flashBrightness) },
+                            set: { flashBrightness = Int($0.rounded()) }), range: 0...6, step: 1, text: "\(flashBrightness)")
+                    } header: { Text("Flits") } footer: {
+                        Text(saveNote.map { "\($0). Geldt voor dit event, ook op de website." } ?? "Geldt voor dit event, ook op de website.")
+                    }
                 }
 
                 Section {

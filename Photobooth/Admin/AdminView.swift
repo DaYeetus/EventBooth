@@ -13,6 +13,29 @@ struct AdminView: View {
     @State private var cleaning = false
     // (bijwerken als je terugkomt uit het ontwikkelaarsmenu)
 
+    @ViewBuilder
+    private var codeSection: some View {
+        Section {
+            NavigationLink { ServerSettingsView() } label: {
+                HStack {
+                    Label("Photobooth-code", systemImage: "key.fill")
+                    Spacer()
+                    if settings.isDemo {
+                        Text("DEMO").font(.caption.bold()).padding(.horizontal, 8).padding(.vertical, 3)
+                            .background(Capsule().fill(Color.orange.opacity(0.3)))
+                    } else {
+                        Text("Actief").font(.caption.bold()).foregroundStyle(.green)
+                    }
+                }
+            }
+        } footer: {
+            if settings.isDemo {
+                Text(settings.codeRejected && !settings.codeMessage.isEmpty ? settings.codeMessage
+                     : "Zonder code draait de app als demo: alles uitproberen kan, maar printen, delen en uploaden staan uit. Een account of code aanvragen: \(AppSettings.contactEmail)")
+            }
+        }
+    }
+
     var body: some View {
         NavigationStack {
             List {
@@ -39,25 +62,7 @@ struct AdminView: View {
                          : "Photobooth: maakt de foto's. Kies Deelstation voor een losse iPad waarop gasten hun foto's terugvinden.")
                 }
 
-                Section {
-                    NavigationLink { ServerSettingsView() } label: {
-                        HStack {
-                            Label("Photobooth-code", systemImage: "key.fill")
-                            Spacer()
-                            if settings.isDemo {
-                                Text("DEMO").font(.caption.bold()).padding(.horizontal, 8).padding(.vertical, 3)
-                                    .background(Capsule().fill(Color.orange.opacity(0.3)))
-                            } else {
-                                Text("Actief").font(.caption.bold()).foregroundStyle(.green)
-                            }
-                        }
-                    }
-                } footer: {
-                    if settings.isDemo {
-                        Text(settings.codeRejected && !settings.codeMessage.isEmpty ? settings.codeMessage
-                             : "Zonder code draait de app als demo: alles uitproberen kan, maar printen, delen en uploaden staan uit. Een account of code aanvragen: \(AppSettings.contactEmail)")
-                    }
-                }
+                if settings.isDemo { codeSection }
 
                 Section("Event") {
                     if let ev = store.current {
@@ -168,11 +173,8 @@ struct AdminView: View {
                     Text("Foto's worden 1 dag na het event automatisch van de iPad verwijderd, maar alleen als de website heeft bevestigd dat álles er staat. Op de server blijven ze bewaard tot de ingestelde termijn (standaard 60 dagen).")
                 }
 
-                Section {
-                    Label("Pincode beheermenu", systemImage: "lock")
-                } header: { Text("Beveiliging") } footer: {
-                    Text("De pincode geldt voor alle booths van je account. Wijzigen doe je op de website bij Instellingen › Booths; de iPad neemt hem over bij de volgende synchronisatie.")
-                }
+
+                if !settings.isDemo { codeSection }
 
                 Section {
                     NavigationLink { DevGateView() } label: {
@@ -206,15 +208,31 @@ struct ServerSettingsView: View {
     @State private var result: String?
     @State private var testing = false
     @State private var confirmRemove = false
+    @State private var editing = false
+
+    /// Ingevulde code alleen als puntjes tonen (laatste 4 tekens zichtbaar)
+    private var maskedCode: String {
+        let k = settings.normalizedKey
+        return String(repeating: "•", count: max(0, min(k.count, 16) - 4)) + String(k.suffix(4))
+    }
 
     var body: some View {
         Form {
             Section {
-                TextField("XXXX-XXXX-XXXX-XXXX-XXXX", text: $key)
-                    .textInputAutocapitalization(.characters).autocorrectionDisabled()
-                    .font(.system(.title3, design: .monospaced))
-                Button("Code opslaan en controleren") { Task { await save() } }
-                    .disabled(testing || key.trimmingCharacters(in: .whitespaces).isEmpty)
+                if !settings.normalizedKey.isEmpty && !settings.isDemo && !editing {
+                    HStack {
+                        Text(maskedCode).font(.system(.title3, design: .monospaced))
+                        Spacer()
+                        Image(systemName: "checkmark.seal.fill").foregroundStyle(.green)
+                    }
+                    Button("Andere code invullen") { key = ""; editing = true }
+                } else {
+                    TextField("XXXX-XXXX-XXXX-XXXX-XXXX", text: $key)
+                        .textInputAutocapitalization(.characters).autocorrectionDisabled()
+                        .font(.system(.title3, design: .monospaced))
+                    Button("Code opslaan en controleren") { Task { await save(); if !settings.isDemo { editing = false } } }
+                        .disabled(testing || key.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
                 if testing { ProgressView() }
                 if let result { Text(result) }
             } header: { Text("Photobooth-code") } footer: {
@@ -254,7 +272,7 @@ struct ServerSettingsView: View {
         .navigationTitle("Code")
         .onAppear {
             url = settings.serverURL
-            key = settings.deviceKey
+            key = settings.isDemo ? settings.deviceKey : ""
         }
         .confirmationDialog("Code verwijderen van deze iPad?", isPresented: $confirmRemove, titleVisibility: .visible) {
             Button("Verwijderen", role: .destructive) { Task { await remove() } }

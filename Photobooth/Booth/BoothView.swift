@@ -10,14 +10,13 @@ struct BoothView: View {
 
     @State private var showPin = false
     @State private var pinOK = false
-    @State private var showAdmin = false
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
 
             if let ev = store.current {
-                CameraPreview(camera: camera, active: !showAdmin)
+                CameraPreview(camera: camera, active: !settings.adminOpen)
                     .ignoresSafeArea()
                     .opacity(showsCamera ? 1 : 0)
 
@@ -76,16 +75,13 @@ struct BoothView: View {
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .sheet(isPresented: $showPin, onDismiss: {
-            if pinOK { showAdmin = true }
+            if pinOK { settings.adminOpen = true }
         }) {
             // Demostand: vaste pincode 0000 (staat ook in de hint linksboven)
             PinView(pin: settings.isDemo ? "0000" : settings.adminPin, hint: settings.isDemo ? "Demo: pincode 0000" : nil) { ok in
                 pinOK = ok
                 showPin = false
             }
-        }
-        .fullScreenCover(isPresented: $showAdmin, onDismiss: { booth.enterIdle() }) {
-            AdminView()
         }
     }
 
