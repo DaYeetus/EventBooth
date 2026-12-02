@@ -83,7 +83,13 @@ jobs:
           code, certs = get("/v1/certificates?limit=50")
           if code == 403: print("::error::De API-sleutel mag geen certificaten beheren. Maak in App Store Connect > Gebruikers en toegang > Integraties een sleutel met de rol Admin en zet die in de secrets."); raise SystemExit(1)
           code, ids = get("/v1/bundleIds?filter[identifier]=nl.eventvrienden.photobooth")
-          if code == 200 and ids["data"]: print("Bundle-ID", ids["data"][0]["attributes"]["identifier"], "hoort bij team", ids["data"][0]["attributes"].get("seedId"))
+          exact = [d for d in (ids["data"] if code == 200 else []) if d["attributes"]["identifier"] == "nl.eventvrienden.photobooth"]
+          if exact:
+              team = exact[0]["attributes"].get("seedId", "")
+              if team and team != os.environ["TEAM_ID"]:
+                  print(f"::warning::APPLE_TEAM_ID in GitHub klopt niet met het team van deze sleutel. Ik gebruik het juiste Team ID: {team}. Pas het secret APPLE_TEAM_ID aan naar {team}.")
+                  open(os.environ["GITHUB_ENV"], "a").write(f"TEAM_ID={team}\n")
+              else: print("Team ID klopt.")
           elif code == 200: print("::warning::Bundle-ID nl.eventvrienden.photobooth is nog niet geregistreerd; Xcode probeert dat zelf.")
           EOF
 
