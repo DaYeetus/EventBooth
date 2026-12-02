@@ -12,5 +12,8 @@
 		<string>_ipps._tcp</string>
 		<string>_printer._tcp</string>
 	</array>
+	<!-- Alleen standaard HTTPS: geen exportvraag over versleuteling bij elke TestFlight-upload -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 </dict>
 </plist>

@@ -1,0 +1,136 @@
+# Bouwt de iPad-app ondertekend en zet hem in TestFlight (App Store Connect).
+# Starten: tab "Actions" › "iPad naar TestFlight" › "Run workflow".
+#
+# Eenmalig nodig in GitHub (Settings › Secrets and variables › Actions):
+#   Variables:  APPLE_TEAM_ID          Team ID (10 tekens, developer.apple.com › Membership)
+#               APPSTORE_ISSUER_ID     Issuer ID (App Store Connect › Gebruikers en toegang › Integraties)
+#               APPSTORE_API_KEY_ID    Key ID van de API-sleutel
+#   Secret:     APPSTORE_API_PRIVATE_KEY   inhoud van het bestand AuthKey_XXXXXXXXXX.p8
+# De API-sleutel moet de rol "Admin" hebben: dan regelt Apple het ondertekenen zelf (geen Mac nodig).
+name: iPad naar TestFlight
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Versienummer (bijv. 1.0 of 1.1). Leeg = zoals in het project.'
+        required: false
+        default: ''
+      notes:
+        description: 'Wat is er nieuw? (komt bij de TestFlight-build)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  testflight:
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+      ISSUER_ID: ${{ vars.APPSTORE_ISSUER_ID }}
+      KEY_ID: ${{ vars.APPSTORE_API_KEY_ID }}
+    steps:
+      - name: Instellingen controleren
+        env:
+          P8: ${{ secrets.APPSTORE_API_PRIVATE_KEY }}
+        run: |
+          missing=""
+          [ -n "$TEAM_ID" ]   || missing="$missing APPLE_TEAM_ID(variable)"
+          [ -n "$ISSUER_ID" ] || missing="$missing APPSTORE_ISSUER_ID(variable)"
+          [ -n "$KEY_ID" ]    || missing="$missing APPSTORE_API_KEY_ID(variable)"
+          [ -n "$P8" ]        || missing="$missing APPSTORE_API_PRIVATE_KEY(secret)"
+          if [ -n "$missing" ]; then echo "::error::Ontbreekt in GitHub › Settings › Secrets and variables › Actions:$missing"; exit 1; fi
+
+      - name: Code ophalen
+        uses: actions/checkout@v4
+
+      - name: Xcode-versie tonen
+        run: xcodebuild -version
+
+      - name: API-sleutel klaarzetten
+        env:
+          P8: ${{ secrets.APPSTORE_API_PRIVATE_KEY }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/keys"
+          printf '%s\n' "$P8" > "$RUNNER_TEMP/keys/AuthKey_${KEY_ID}.p8"
+          echo "KEY_PATH=$RUNNER_TEMP/keys/AuthKey_${KEY_ID}.p8" >> "$GITHUB_ENV"
+
+      - name: Archief bouwen
+        run: |
+          set -o pipefail
+          VERSION_ARG=""
+          if [ -n "${{ github.event.inputs.version }}" ]; then VERSION_ARG="MARKETING_VERSION=${{ github.event.inputs.version }}"; fi
+          # Buildnummer moet elke upload hoger zijn: het runnummer van deze workflow (+100 als marge)
+          BUILD=$(( ${{ github.run_number }} + 100 ))
+          echo "BUILD=$BUILD" >> "$GITHUB_ENV"
+          # Bouwen zonder ondertekening; bij het exporteren ondertekent Apple (cloud) met het distributiecertificaat
+          xcodebuild archive \
+            -project Photobooth.xcodeproj \
+            -scheme Photobooth \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/Photobooth.xcarchive" \
+            DEVELOPMENT_TEAM="$TEAM_ID" \
+            CURRENT_PROJECT_VERSION="$BUILD" \
+            $VERSION_ARG \
+            CODE_SIGNING_ALLOWED=NO \
+            | tee archive.log | grep -E "error:|warning: .*deprecated|ARCHIVE (SUCCEEDED|FAILED)" || true
+          if grep -q "ARCHIVE FAILED\|: error:" archive.log || [ ! -d "$RUNNER_TEMP/Photobooth.xcarchive" ]; then echo "::error::Archief bouwen mislukt, zie het logbestand"; exit 1; fi
+
+      - name: Ondertekenen en .ipa maken
+        run: |
+          set -o pipefail
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>export</string>
+            <key>teamID</key><string>${TEAM_ID}</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>uploadSymbols</key><true/>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict>
+          </plist>
+          EOF
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/Photobooth.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$KEY_PATH" \
+            -authenticationKeyID "$KEY_ID" \
+            -authenticationKeyIssuerID "$ISSUER_ID" \
+            | tee export.log | grep -E "error|EXPORT (SUCCEEDED|FAILED)" || true
+          IPA=$(ls "$RUNNER_TEMP"/export/*.ipa 2>/dev/null | head -1)
+          if [ -z "$IPA" ]; then echo "::error::Ondertekenen/exporteren mislukt, zie het logbestand"; exit 1; fi
+          echo "IPA=$IPA" >> "$GITHUB_ENV"
+          ls -la "$IPA"
+
+      - name: Uploaden naar TestFlight
+        uses: apple-actions/upload-testflight-build@v5
+        with:
+          app-path: ${{ env.IPA }}
+          issuer-id: ${{ vars.APPSTORE_ISSUER_ID }}
+          api-key-id: ${{ vars.APPSTORE_API_KEY_ID }}
+          api-private-key: ${{ secrets.APPSTORE_API_PRIVATE_KEY }}
+          release-notes: ${{ github.event.inputs.notes }}
+          wait-for-processing: 'false'
+
+      - name: Klaar
+        run: echo "Build ${BUILD} staat in App Store Connect. Na de verwerking door Apple (± 5-30 min) verschijnt hij in TestFlight."
+
+      - name: Logbestanden bewaren (ook als het misgaat)
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: testflight-logs
+          path: |
+            archive.log
+            export.log
+          retention-days: 7
