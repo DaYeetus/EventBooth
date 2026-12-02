@@ -194,6 +194,31 @@ final class BoothModel: ObservableObject {
         }
     }
 
+    /// Aftellen in hele seconden; de flits gaat `leadSeconds` vóór het einde aan (tenzij hij al aan staat).
+    /// Geeft false als de sessie werd afgebroken.
+    private func countdownWithFlash(_ secs: Int, shot: Int, total: Int, led s: LEDSettings, alwaysOn: Bool) async -> Bool {
+        let lead = alwaysOn ? 0 : min(s.leadSeconds, Double(secs))
+        let flashAt = Double(secs) - lead          // seconden na de start van het aftellen
+        var t = 0.0
+        var flashed = alwaysOn
+        if !alwaysOn && lead > 0 && flashAt <= 0 { led.flashOn(s); flashed = true }
+        for value in stride(from: secs, through: 1, by: -1) {
+            phase = .countdown(shot: shot, total: total, value: value)
+            if !flashed && flashAt < t + 1 {
+                // De flits valt in deze seconde: eerst tot het flitsmoment wachten
+                guard await pause(max(0, flashAt - t)) else { return false }
+                led.flashOn(s)
+                flashed = true
+                guard await pause(t + 1 - max(flashAt, t)) else { return false }
+            } else {
+                guard await pause(1) else { return false }
+            }
+            t += 1
+        }
+        if !flashed { led.flashOn(s) }             // 'flits vooraf' = 0: op het moment zelf
+        return true
+    }
+
     /// Greenscreen: gast tikt een achtergrond aan
     func chooseBackground(_ index: Int) {
         guard phase == .chooseBackground, let ev = store.current, let mode = pendingMode else { return }
@@ -347,29 +372,24 @@ final class BoothModel: ObservableObject {
         var photos: [UIImage] = []
         let takenAt = Date()
 
-        led.countdown(s.led)
+        let alwaysOn = s.led.flashAlwaysOn
+        if alwaysOn { led.flashOn(s.led) } else { led.countdown(s.led) }
         startLiveKey(ev)
         var gsKey: SIMD3<Float>?
         for shot in 1...total {
             let next = s.capture.countdownNext ?? 0
             let secs = shot > 1 && next > 0 ? next : s.capture.countdown
-            for value in stride(from: secs, through: 1, by: -1) {
-                phase = .countdown(shot: shot, total: total, value: value)
-                guard await pause(1) else { return }
-            }
+            // Aftellen; de flits gaat 'flits vooraf' ms vóór het einde al aan (Bluetooth + opwarmen van de ring)
+            guard await countdownWithFlash(secs, shot: shot, total: total, led: s.led, alwaysOn: alwaysOn) else { return }
 
-            // Flits: ring vol aan, halverwege de flitsduur de foto maken
             phase = .flash(shot: shot, total: total)
-            led.flashOn(s.led)
-            let hold = Double(s.led.flashHoldMs) / 1000
-            guard await pause(hold * 0.5) else { return }
             var image = await camera.capture()
             if image == nil {
                 _ = await pause(0.3)
                 image = await camera.capture()
             }
-            _ = await pause(max(0.05, hold * 0.5 - 0.15))
-            led.countdown(s.led)
+            _ = await pause(max(0.05, Double(s.led.flashHoldMs) / 1000))
+            if !alwaysOn { led.countdown(s.led) }
 
             guard var image else {
                 stopLiveKey()
@@ -453,14 +473,13 @@ final class BoothModel: ObservableObject {
         let wantsAudio = mode == .video && (s.video ?? VideoSettings()).audio
         let audioTask = wantsAudio ? Task { await camera.setAudio(true) } : nil
 
-        led.countdown(s.led)
+        if s.led.flashAlwaysOn { led.flashOn(s.led) } else { led.countdown(s.led) }
         startLiveKey(ev)
-        for value in stride(from: s.capture.countdown, through: 1, by: -1) {
-            phase = .countdown(shot: 1, total: 1, value: value)
-            guard await pause(1) else { stopLiveKey(); await cleanUpAudio(wantsAudio); return }
+        guard await countdownWithFlash(s.capture.countdown, shot: 1, total: 1, led: s.led, alwaysOn: s.led.flashAlwaysOn) else {
+            stopLiveKey(); await cleanUpAudio(wantsAudio); return
         }
         if chosenBackground != nil || activeFilter != nil { stopLiveKey() }   // de opname neemt de camerastroom over
-        led.flashOn(s.led)   // de ring als lamp aan tijdens de opname
+        led.flashOn(s.led)   // de ring als lamp aan tijdens de opname (staat er meestal al)
         let gsBackground = chosenBackground
         let gsSettings = s.greenscreen
         let faceFilter = activeFilter

@@ -305,7 +305,10 @@ struct EventEditView: View {
         do {
             try await api.updateEvent(id: ev.id, fields)
             await store.sync(id: ev.id, settings: settings)
-            if let done { show(done) } else { message = nil }
+            if let err = store.lastError, err.hasPrefix("Synchroniseren mislukt") {
+                // Wel op de website bewaard, maar de iPad kon het niet ophalen: dat moet zichtbaar zijn
+                show("Opgeslagen op de website, maar deze iPad kon het niet ophalen: \(err)", error: true)
+            } else if let done { show(done) } else { message = nil }
         } catch {
             show("Niet opgeslagen: \(error.localizedDescription)", error: true)
         }

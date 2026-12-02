@@ -179,6 +179,11 @@ struct LEDSettings: Codable, Equatable {
     var flashMode: String         // white1 | white2 | rgb
     var flashBrightness: Int
     var flashHoldMs: Int
+    var flashLeadMs: Int? = nil              // zoveel ms vóór de foto gaat de flits al aan
+    var flashDuringCountdown: Bool? = nil    // ring al op het felst tijdens het aftellen
+
+    var leadSeconds: Double { Double(min(3000, max(0, flashLeadMs ?? 700))) / 1000 }
+    var flashAlwaysOn: Bool { flashDuringCountdown ?? false }
 }
 
 struct CameraEventSettings: Codable, Equatable {

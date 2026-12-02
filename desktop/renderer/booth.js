@@ -69,7 +69,7 @@
     $('idle-sub').textContent = st.subtitle || '';
     $('idle-btn').textContent = st.button_text || 'Start';
     $('idle-overlay').style.color = st.text_color || '#fff';
-    if (S.settings.led.enabled) window.PBLED.idle(s.led);
+    flashIsOn = false; if (S.settings.led.enabled) window.PBLED.idle(s.led);
   }
 
   function enterIdle() {
@@ -85,7 +85,7 @@
       if (liveOn) stopLive().catch(function () {});
       if (!vid.hidden) vid.play().catch(function () {});
     }
-    if (ev() && S.settings.led.enabled) window.PBLED.idle(set().led);
+    flashIsOn = false; if (ev() && S.settings.led.enabled) window.PBLED.idle(set().led);
   }
 
   // ------------------------------------------------------------ camera
@@ -320,35 +320,49 @@
   }
 
   // ------------------------------------------------------------ aftellen
+  var flashIsOn = false;   // ring staat al vol aan (vooraf of tijdens het aftellen)
+  function useLedFlash() { return S.settings.flash === 'led' && S.settings.led.enabled; }
+
   async function countdown(n, total) {
-    var cap = set().capture;
+    var cap = set().capture, led = set().led;
     var secs = Math.max(1, (n > 1 && cap.countdown_next > 0 ? cap.countdown_next : cap.countdown) || 3);
     $('count-shot').textContent = total > 1 ? 'Foto ' + n + ' van ' + total : '';
-    if (S.settings.led.enabled) window.PBLED.countdown(set().led);
+    var alwaysOn = !!led.flash_during_countdown;
+    if (S.settings.led.enabled) {
+      if (alwaysOn && useLedFlash()) { window.PBLED.flash(led); flashIsOn = true; }
+      else if (!flashIsOn) window.PBLED.countdown(led);
+    }
+    // Flits 'flits vooraf' ms vóór het einde van het aftellen aanzetten (Bluetooth + opwarmen van de ring)
+    var lead = Math.min(secs * 1000, Math.max(0, led.flash_lead_ms == null ? 700 : led.flash_lead_ms));
+    var flashTimer = null;
+    if (useLedFlash() && !flashIsOn && lead > 0) {
+      flashTimer = setTimeout(function () { window.PBLED.flash(led); flashIsOn = true; }, secs * 1000 - lead);
+    }
     for (var i = secs; i >= 1; i--) {
       $('count-num').textContent = i;
       $('count-ring').hidden = false;
       await sleep(1000);
     }
+    if (flashTimer && !flashIsOn) { clearTimeout(flashTimer); }
     $('count-num').textContent = '';
     $('count-ring').hidden = true;
   }
 
   async function flashAndCapture(n) {
-    var useLed = S.settings.flash === 'led' && S.settings.led.enabled;
+    var useLed = useLedFlash();
     var led = set().led;
-    if (useLed) { window.PBLED.flash(led); await sleep(120); }
+    if (useLed && !flashIsOn) { window.PBLED.flash(led); flashIsOn = true; await sleep(120); }
     sound('shot');
     $('flash').classList.add('on');
     var t0 = performance.now();
     try {
       return await takePhoto(n);
     } finally {
-      // LED minstens flash_hold_ms aan, en tot de camera klaar is
+      // LED na de foto nog flash_hold_ms aan, en tot de camera klaar is
       var rest = (led.flash_hold_ms || 600) - (performance.now() - t0);
       if (useLed && rest > 0) await sleep(rest);
       $('flash').classList.remove('on');
-      if (useLed) window.PBLED.countdown(led);
+      if (useLed && !led.flash_during_countdown) { window.PBLED.countdown(led); flashIsOn = false; }
     }
   }
 
@@ -486,7 +500,7 @@
     show('result');
     sound('result');
     if (shareOn && !canPrint) toggleQR(true);
-    if (S.settings.led.enabled) window.PBLED.idle(e.settings.led);
+    flashIsOn = false; if (S.settings.led.enabled) window.PBLED.idle(e.settings.led);
     armPresence();
   }
 

@@ -98,7 +98,7 @@ struct EventLEDView: View {
                 Text("Wat je kiest is meteen op de ring te zien en wordt automatisch opgeslagen, ook op de website.")
             }
 
-            Section("Aftellen en flits") {
+            Section {
                 ColorPicker("Kleur tijdens aftellen", selection: hexBinding(\.countdownColor), supportsOpacity: false)
                 Picker("Flits", selection: binding(\.flashMode)) {
                     Text("Wit (W-led)").tag("white1")
@@ -106,9 +106,17 @@ struct EventLEDView: View {
                     Text("RGB-wit").tag("rgb")
                 }
                 Stepper("Flits-helderheid: \(draft?.flashBrightness ?? 0)", value: binding(\.flashBrightness), in: 0...6)
-                Stepper("Flits aan: \(draft?.flashHoldMs ?? 0) ms", value: binding(\.flashHoldMs), in: 200...3000, step: 100)
+                Stepper("Flits vooraf: \(draft?.flashLeadMs ?? 700) ms", value: Binding(
+                    get: { draft?.flashLeadMs ?? 700 },
+                    set: { draft?.flashLeadMs = $0; changed() }), in: 0...3000, step: 100)
+                Stepper("Flits na de foto: \(draft?.flashHoldMs ?? 0) ms", value: binding(\.flashHoldMs), in: 200...3000, step: 100)
+                Toggle("Ring al op het felst tijdens het aftellen", isOn: Binding(
+                    get: { draft?.flashDuringCountdown ?? false },
+                    set: { draft?.flashDuringCountdown = $0; changed() }))
                 Button("Flits testen") { testFlash() }
                     .disabled(!led.isReady)
+            } header: { Text("Aftellen en flits") } footer: {
+                Text("Flitst de ring te laat (foto al gemaakt voordat hij fel is)? Zet 'Flits vooraf' hoger. Met 'al op het felst tijdens het aftellen' hoeft er op het fotomoment niets te schakelen.")
             }
         }
     }

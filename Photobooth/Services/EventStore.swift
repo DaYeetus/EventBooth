@@ -61,11 +61,19 @@ final class EventStore: ObservableObject {
             let dir = eventDir(id)
             var versions = (try? JSONDecoder().decode([String: String].self, from: Data(contentsOf: dir.appendingPathComponent("versions.json")))) ?? [:]
 
+            // Bestanden ophalen. Lukt er één niet, dan toch de rest en de instellingen bewaren
+            // (anders blijven aangepaste instellingen hangen op de oude versie).
+            var failed: [String] = []
+            defer { assetsIncomplete = !failed.isEmpty }
             for asset in cfg.assets {
                 let dest = assetURL(asset, in: dir)
                 if versions[String(asset.id)] == asset.version, fm.fileExists(atPath: dest.path) { continue }
-                try await api.download(asset.url, to: dest)
-                versions[String(asset.id)] = asset.version
+                do {
+                    try await api.download(asset.url, to: dest)
+                    versions[String(asset.id)] = asset.version
+                } catch {
+                    failed.append("\(asset.kind) \(asset.id): \(error.localizedDescription)")
+                }
             }
             // Bestanden opruimen die niet meer bij het event horen
             let keep = Set(cfg.assets.map { assetURL($0, in: dir).lastPathComponent })
@@ -78,7 +86,12 @@ final class EventStore: ObservableObject {
             settings.selectedEventId = id
             activate(cfg)
             lastSync = Date()
-            lastError = nil
+            if failed.isEmpty {
+                lastError = nil
+            } else {
+                lastError = "Instellingen bijgewerkt, maar \(failed.count) \(failed.count == 1 ? "bestand kon" : "bestanden konden") niet worden opgehaald (wordt later opnieuw geprobeerd)."
+                PrintLog.shared.add("sync", "Bestanden niet opgehaald: " + failed.joined(separator: "; "))
+            }
         } catch {
             lastError = "Synchroniseren mislukt: \(error.localizedDescription)"
             PrintLog.shared.add("sync", lastError ?? "")
@@ -176,6 +189,9 @@ final class EventStore: ObservableObject {
         }
     }
 
+    /// Bij de vorige synchronisatie mislukten bestanden: bij de volgende controle opnieuw proberen
+    private var assetsIncomplete = false
+
     func checkForChanges(settings: AppSettings) async {
         guard !checking, !syncing, !isBusy(), let cfg = current, cfg.id != 0, !settings.codeRejected, let api = APIClient(settings: settings) else { return }
         checking = true
@@ -190,7 +206,7 @@ final class EventStore: ObservableObject {
             return
         }
         autoSyncOK = true
-        guard remote != cfg.version else {
+        guard remote != cfg.version || assetsIncomplete else {
             autoSyncText = "Aan · alles up-to-date (\(Date().formatted(date: .omitted, time: .standard)))"
             return
         }
@@ -210,6 +226,9 @@ final class EventStore: ObservableObject {
         }
         try await api.saveLED(eventId: cfg.id, led)
         await sync(id: cfg.id, settings: settings)   // nieuwe vingerafdruk + bewaren in de cache
+        if let err = lastError, err.hasPrefix("Synchroniseren mislukt") {
+            throw APIError(message: "op de website bewaard, maar de iPad kon het niet ophalen (\(err))")
+        }
     }
 
     private func activate(_ cfg: EventConfig) {
