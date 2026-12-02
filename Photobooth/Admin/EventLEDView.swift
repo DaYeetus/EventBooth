@@ -100,23 +100,8 @@ struct EventLEDView: View {
 
             Section {
                 ColorPicker("Kleur tijdens aftellen", selection: hexBinding(\.countdownColor), supportsOpacity: false)
-                Picker("Flits", selection: binding(\.flashMode)) {
-                    Text("Wit (W-led)").tag("white1")
-                    Text("Extra fel (RGB + W)").tag("white2")
-                    Text("RGB-wit").tag("rgb")
-                }
-                Stepper("Flits-helderheid: \(draft?.flashBrightness ?? 0)", value: binding(\.flashBrightness), in: 0...6)
-                Stepper("Flits vooraf: \(draft?.flashLeadMs ?? 700) ms", value: Binding(
-                    get: { draft?.flashLeadMs ?? 700 },
-                    set: { draft?.flashLeadMs = $0; changed() }), in: 0...3000, step: 100)
-                Stepper("Flits na de foto: \(draft?.flashHoldMs ?? 0) ms", value: binding(\.flashHoldMs), in: 200...3000, step: 100)
-                Toggle("Ring al op het felst tijdens het aftellen", isOn: Binding(
-                    get: { draft?.flashDuringCountdown ?? false },
-                    set: { draft?.flashDuringCountdown = $0; changed() }))
-                Button("Flits testen") { testFlash() }
-                    .disabled(!led.isReady)
-            } header: { Text("Aftellen en flits") } footer: {
-                Text("Flitst de ring te laat (foto al gemaakt voordat hij fel is)? Zet 'Flits vooraf' hoger. Met 'al op het felst tijdens het aftellen' hoeft er op het fotomoment niets te schakelen.")
+            } header: { Text("Aftellen") } footer: {
+                Text("De flits (kleur, helderheid, vooraf en na de foto) stel je in op de website bij het event › LED-ring. De booth flitst altijd met die instelling.")
             }
         }
     }
@@ -249,14 +234,6 @@ struct EventLEDView: View {
         changed()
     }
 
-    private func testFlash() {
-        guard let d = draft else { return }
-        led.flashOn(d)
-        Task {
-            try? await Task.sleep(nanoseconds: UInt64(max(200, d.flashHoldMs)) * 1_000_000)
-            led.startIdle(d)
-        }
-    }
 
     /// Meteen tonen op de ring; opslaan gebeurt even later (zodat schuiven niet elke stap verstuurt).
     private func changed() {

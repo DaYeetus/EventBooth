@@ -74,38 +74,16 @@ struct LEDSettingsView: View {
                 Text("Kies het juiste type: de losse SP105E, of SP107E voor de module die in de Salsa zit. Zie je de Salsa-module niet? Open dan even Fiesta zodat de module verbonden is, tik hier op 'Zoek controller' (hij verschijnt als 'verbonden met een andere app'), koppel hem en sluit Fiesta daarna helemaal af. Na het koppelen verbindt de app automatisch opnieuw.")
             }
 
-            Section("Testen") {
-                ColorPicker("Kleur", selection: $testColor, supportsOpacity: false)
-                Button("Toon kleur") { led.showColor(rgb(testColor)) }
-                Button("Flits (zoals tijdens een foto)") {
-                    if let ev = store.current { led.flashOn(ev.settings.led) } else { led.showColor(RGB(r: 255, g: 255, b: 255)) }
-                }
-                Button("Startscherm-verlichting van dit event") {
-                    if let ev = store.current { led.startIdle(ev.settings.led) }
+            Section {
+                NavigationLink { EventLEDView() } label: {
+                    Label("Huidige event-instellingen (startscherm en aftellen)", systemImage: "paintpalette")
                 }
                 .disabled(store.current == nil)
-                Stepper("Helderheid: \(brightness)", value: $brightness, in: 0...6)
-                    .onChange(of: brightness) { _, v in led.setBrightness(v) }
-                Button("Aan / uit wisselen") { led.togglePower() }
-                Button("Status uitlezen") {
-                    Task {
-                        if let s = await led.requestStatus() {
-                            statusText = s.summary
-                        } else {
-                            statusText = "Geen antwoord van de controller."
-                        }
-                    }
-                }
-                if let statusText { Text(statusText).font(.footnote).foregroundStyle(.secondary) }
+            } header: { Text("Huidig event") } footer: {
+                Text(store.current.map { "Verlichting van \($0.name). De flits stel je in op de website." } ?? "Kies eerst een event.")
             }
 
             Section {
-                NavigationLink {
-                    EventLEDView()
-                } label: {
-                    Label("Verlichting van dit event (startscherm, aftellen, flits)", systemImage: "paintpalette")
-                }
-                .disabled(store.current == nil)
                 NavigationLink {
                     AnimationBrowserView()
                 } label: {

@@ -73,19 +73,21 @@ struct QuickSettingsView: View {
                         if led.state == .scanning && modules.isEmpty {
                             HStack { ProgressView(); Text("Zoeken naar LED-modules…").foregroundStyle(.secondary) }
                         }
-                        if led.state == .connected {
-                            Button("Test: flits") {
-                                if let ev = store.current { led.flashOn(ev.settings.led) } else { led.showColor(RGB(r: 255, g: 255, b: 255)) }
-                            }
-                            Button("Startscherm-verlichting tonen") {
-                                if let ev = store.current { led.startIdle(ev.settings.led) }
-                            }
-                            .disabled(store.current == nil)
+                        if store.current != nil {
+                            NavigationLink("Huidige event-instellingen") { EventLEDView() }
                         }
                         NavigationLink("Meer LED-instellingen") { LEDSettingsView() }
                     }
                 } header: { Text("LED-ring") } footer: {
                     Text("Alleen LED-modules worden getoond (geen tv's, telefoons of speakers). Staat de module er niet bij? Kijk bij Meer LED-instellingen.")
+                }
+            }
+
+            if !settings.isStation {
+                Section("Camera") {
+                    NavigationLink { CameraSettingsView() } label: {
+                        Label("Camera afstellen (witbalans, belichting, zoom)", systemImage: "camera")
+                    }
                 }
             }
 
