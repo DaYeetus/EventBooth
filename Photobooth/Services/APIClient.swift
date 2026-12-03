@@ -220,6 +220,17 @@ struct APIClient {
         try check(data, resp)
     }
 
+    /// Crashmelding naar het crashlogboek van de developer
+    func sendCrash(_ text: String) async throws {
+        var r = request("api/v1/crash", method: "POST")
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let info = Bundle.main.infoDictionary
+        let version = "\(info?["CFBundleShortVersionString"] as? String ?? "?") (\(info?["CFBundleVersion"] as? String ?? "?"))"
+        r.httpBody = try JSONSerialization.data(withJSONObject: ["crash": text, "app": "ipad", "app_version": version])
+        let (data, resp) = try await Self.session.data(for: r)
+        try check(data, resp)
+    }
+
     func uploadDevLog(printlog: String, crash: String?) async throws {
         var r = request("api/v1/devlog", method: "POST")
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")

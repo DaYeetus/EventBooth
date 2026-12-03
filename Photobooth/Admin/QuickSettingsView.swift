@@ -36,12 +36,7 @@ struct QuickSettingsView: View {
             }
 
             if !settings.isStation {
-                LEDConnectionSection()
-                Section {
-                    NavigationLink { EventLEDView() } label: {
-                        Label("Verlichting van dit event instellen", systemImage: "sparkles")
-                    }
-                }
+                LEDConnectionSection(showEditLink: true)
             }
 
             if !settings.isStation {

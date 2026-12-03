@@ -107,6 +107,7 @@ struct RootView: View {
         guard !started else { return }
         started = true
         UIApplication.shared.isIdleTimerDisabled = true   // scherm nooit op slot
+        CrashLog.sendIfNeeded(settings: settings)         // crash van de vorige keer naar het crashlogboek
 
         if !settings.isStation { camera.requestAccessAndStart() }
         printer.requestLocalNetworkAccess()   // vraagt meteen om 'Lokaal netwerk' (nodig voor AirPrint)

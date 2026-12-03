@@ -26,6 +26,27 @@ let win = null;
 let store, api, sync, uploads, printer, camera, share;
 const DATA = () => app.getPath('userData');
 
+// ---------------------------------------------------------------- crashes
+// Vastlopers worden in crash.txt gezet en bij de volgende start naar het crashlogboek op de website gestuurd
+const CRASH_FILE = () => path.join(DATA(), 'crash.txt');
+function recordCrash(text) {
+  try { fs.writeFileSync(CRASH_FILE(), new Date().toISOString() + '\nApp ' + app.getVersion() + ' (' + process.platform + ')\n' + text); } catch (e) { /* niets aan te doen */ }
+}
+process.on('uncaughtException', (e) => { recordCrash('uncaughtException: ' + (e && e.stack || e)); });
+process.on('unhandledRejection', (e) => { recordCrash('unhandledRejection: ' + (e && e.stack || e)); });
+app.on('render-process-gone', (ev, wc, details) => { recordCrash('Scherm vastgelopen: ' + JSON.stringify(details)); });
+app.on('child-process-gone', (ev, details) => { if (details.reason !== 'clean-exit') recordCrash('Onderdeel vastgelopen: ' + JSON.stringify(details)); });
+async function sendPendingCrash() {
+  let text;
+  try { text = fs.readFileSync(CRASH_FILE(), 'utf8'); } catch (e) { return; }
+  if (!text || !api || !api.configured) return;
+  try {
+    await api.request('api/v1/crash', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ crash: text, app: 'dslr', app_version: app.getVersion() }), timeout: 15000 });
+    fs.unlinkSync(CRASH_FILE());
+  } catch (e) { /* volgende keer opnieuw */ }
+}
+
 // ---------------------------------------------------------------- log
 const logLines = [];
 let logSeq = 0;
@@ -352,6 +373,7 @@ let boothBusy = false;
 app.whenReady().then(async () => {
   store = new Store(DATA());
   api = new API(store);
+  setTimeout(() => sendPendingCrash(), 8000);
   sync = new EventSync(DATA(), api, log);
   uploads = new UploadQueue(DATA(), api, log);
   printer = new NetworkPrinter(store, log);
