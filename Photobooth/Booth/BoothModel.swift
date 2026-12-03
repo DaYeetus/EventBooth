@@ -318,7 +318,16 @@ final class BoothModel: ObservableObject {
         let n = min(max(1, copies), printsLeft)
         guard n > 0 else { return }
         printState = .printing
+        printAttempt += 1
+        let attempt = printAttempt
         PrintLog.shared.add("booth", "printknop ingedrukt (\(n)×)")
+        // Lukt het na een paar tellen nog niet: printknop weer vrijgeven (opnieuw proberen kan dan)
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(Self.printReleaseAfter * 1_000_000_000))
+            guard result?.token == r.token, printAttempt == attempt, printState == .printing else { return }
+            PrintLog.shared.add("booth", "printen duurt langer dan \(Int(Self.printReleaseAfter)) s: printknop weer vrijgegeven")
+            printState = .failed
+        }
         Task { @MainActor in
             let ok = await printer.print(sheet: sheet, copies: n, profile: r.printProfile,
                                          jobName: "\(r.eventName) \(r.token.prefix(6))")
@@ -330,11 +339,15 @@ final class BoothModel: ObservableObject {
                 uploads.updatePrintCount(eventId: r.eventId, token: r.token, takenAt: r.takenAt, printCount: printedThisSession)
                 copies = min(copies, max(1, printsLeft))
                 printState = .done(n)
-            } else {
+            } else if printAttempt == attempt {
                 printState = .failed
             }
         }
     }
+
+    /// Na zoveel seconden zonder resultaat wordt de printknop weer vrijgegeven
+    static let printReleaseAfter: Double = 10
+    private var printAttempt = 0
 
     private func startWatch(idle: Double, confirm: Int, ask: Bool = true) {
         watchTask?.cancel()

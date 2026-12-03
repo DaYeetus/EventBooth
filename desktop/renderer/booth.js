@@ -508,10 +508,19 @@
     btn.disabled = true;
     $('res-status').textContent = 'Wordt geprint…';
     var lay = e.layout;
+    var tok = session.token;
+    // Lukt het na een paar tellen nog niet: printknop weer vrijgeven
+    var release = setTimeout(function () {
+      if (!session || session.token !== tok) return;
+      btn.disabled = false;
+      $('res-status').textContent = 'Printen duurt lang. Probeer het nog eens of scan de QR-code.';
+    }, 10000);
     var res = await window.pb.print({
       jpeg: session.sheet, profile: lay.format === '4x6' ? '4x6' : 'strip', copies: copies,
       landscape: lay.format === '4x6' && lay.orientation === 'landscape', jobName: e.name + ' ' + session.token.slice(0, 6)
     });
+    clearTimeout(release);
+    if (!session || session.token !== tok) return;   // sessie is intussen afgesloten
     if (res.ok) {
       session.printed += copies;
       var counts = Object.assign({}, S.settings.printCounts || {});

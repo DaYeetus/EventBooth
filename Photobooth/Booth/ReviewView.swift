@@ -181,8 +181,6 @@ struct ReviewView: View {
                             .background(Capsule().stroke(textColor.opacity(0.7), lineWidth: 2))
                     }
                     .buttonStyle(.plain)
-                    .disabled(booth.printState == .printing)
-                    .opacity(booth.printState == .printing ? 0.4 : 1)
                 }
             }
         }
