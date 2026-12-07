@@ -308,6 +308,12 @@ function setupIPC() {
     uploads.add(item, Buffer.from(s.strip), (s.photos || []).map(p => Buffer.from(p)), s.originals || []);
     return true;
   });
+  ipcMain.handle('session:delete', async (e, s) => {
+    const cfg = sync.current && sync.current.config;
+    if (isDemo() || !cfg || !cfg.id) return false;
+    uploads.remove({ token: s.token, eventId: cfg.id, eventName: cfg.name, takenAt: s.takenAt });
+    return true;
+  });
   ipcMain.handle('session:prints', async (e, { token, count }) => {
     if (uploads.setPrintCount(token, count)) return true;
     const cfg = sync.current && sync.current.config;

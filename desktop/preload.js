@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('pb', {
   setBusy: (b) => ipcRenderer.send('booth:busy', b),
   saveSession: (s) => ipcRenderer.invoke('session:save', s),
   setPrints: (token, count) => ipcRenderer.invoke('session:prints', { token, count }),
+  deleteSession: (token, takenAt) => ipcRenderer.invoke('session:delete', { token, takenAt }),
   print: (job) => ipcRenderer.invoke('print', job),
   discoverPrinters: () => ipcRenderer.invoke('printers:discover'),
   systemPrinters: () => ipcRenderer.invoke('printers:system'),

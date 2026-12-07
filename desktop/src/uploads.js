@@ -49,6 +49,25 @@ class UploadQueue {
     this.kick();
   }
 
+  /** Gast wil de foto niet digitaal bewaren: uit wachtrij en archief halen en op de server verwijderen. */
+  remove(item) {
+    const d = path.join(this.qdir, item.token);
+    fs.rmSync(d, { recursive: true, force: true });
+    fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(d, 'item.json'), JSON.stringify({ token: item.token, eventId: item.eventId, takenAt: item.takenAt, deleted: true }));
+    const ad = path.join(this.adir, item.eventId + '-' + String(item.eventName || '').replace(/[^\w\- ]+/g, '').slice(0, 40));
+    const stamp = String(item.takenAt).replace(/[:T]/g, '-').slice(0, 19);
+    try {
+      for (const f of fs.readdirSync(ad)) if (f.startsWith(stamp + '-')) fs.rmSync(path.join(ad, f), { force: true });
+      const infoF = path.join(ad, '.sessies.json');
+      const info = JSON.parse(fs.readFileSync(infoF, 'utf8'));
+      info.tokens = (info.tokens || []).filter(t => t !== item.token);
+      fs.writeFileSync(infoF, JSON.stringify(info));
+    } catch (e) { /* geen archief */ }
+    this.log('booth', 'sessie ' + item.token.slice(0, 6) + ' verwijderd op verzoek van de gast');
+    this.kick();
+  }
+
   setPrintCount(token, count) {
     const f = path.join(this.qdir, token, 'item.json');
     if (fs.existsSync(f)) {
@@ -71,6 +90,14 @@ class UploadQueue {
         const it = items[0];
         const d = path.join(this.qdir, it.token);
         try {
+          if (it.deleted) {
+            try {
+              await this.api.request('api/v1/events/' + it.eventId + '/sessions/' + it.token + '/delete', { method: 'POST', timeout: 15000 });
+            } catch (e) { if (e.status !== 404) throw e; }
+            fs.rmSync(d, { recursive: true, force: true });
+            this.lastError = '';
+            continue;
+          }
           const photos = [];
           for (let i = 1; i <= (it.photoCount || 0); i++) photos.push(path.join(d, 'photo_' + i + '.jpg'));
           await this.api.uploadSession(it, { strip: path.join(d, 'strip.jpg'), photos });

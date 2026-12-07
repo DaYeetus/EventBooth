@@ -4,6 +4,7 @@ import SwiftUI
 /// Blijft staan zolang er iemand het scherm aanraakt; daarna "Ben je er nog?".
 @MainActor
 struct ReviewView: View {
+    @State private var confirmDelete = false
     let event: EventConfig
     @EnvironmentObject var booth: BoothModel
 
@@ -58,6 +59,12 @@ struct ReviewView: View {
         }
         .animation(.easeInOut(duration: 0.2), value: booth.askPresence)
         .animation(.easeInOut(duration: 0.2), value: booth.showQR)
+        .alert("Foto verwijderen?", isPresented: $confirmDelete) {
+            Button("Verwijderen", role: .destructive) { booth.deleteSession() }
+            Button("Annuleren", role: .cancel) { booth.touch() }
+        } message: {
+            Text("Je foto wordt dan niet online bewaard en de QR-code werkt niet meer. Een print die je al hebt, blijft gewoon van jou.")
+        }
     }
 
     /// De print (foto), de bewegende GIF of de boomerang/video in een lus
@@ -172,6 +179,15 @@ struct ReviewView: View {
                         }
                         .buttonStyle(.plain)
                     }
+                    Button { confirmDelete = true } label: {
+                        Label("Verwijderen", systemImage: "trash")
+                            .font(.system(size: 22, weight: .bold, design: .rounded))
+                            .padding(.horizontal, 26)
+                            .padding(.vertical, 14)
+                            .background(Capsule().stroke(textColor.opacity(0.45), lineWidth: 2))
+                            .opacity(0.85)
+                    }
+                    .buttonStyle(.plain)
                     // Direct terug naar het startscherm
                     Button { booth.finishSession() } label: {
                         Label("Klaar", systemImage: "checkmark")

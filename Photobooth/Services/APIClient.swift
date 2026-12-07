@@ -220,6 +220,14 @@ struct APIClient {
         try check(data, resp)
     }
 
+    /// Sessie van de server verwijderen (gast wil de foto niet digitaal bewaren)
+    func deleteSession(eventId: Int, token: String) async throws {
+        let r = request("api/v1/events/\(eventId)/sessions/\(token)/delete", method: "POST")
+        let (data, resp) = try await Self.session.data(for: r)
+        if (resp as? HTTPURLResponse)?.statusCode == 404 { return }   // event bestaat niet meer: niets te verwijderen
+        try check(data, resp)
+    }
+
     /// Crashmelding naar het crashlogboek van de developer
     func sendCrash(_ text: String) async throws {
         var r = request("api/v1/crash", method: "POST")

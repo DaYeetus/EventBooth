@@ -603,6 +603,12 @@
   $('btn-print').addEventListener('click', doPrint);
   $('btn-qr').addEventListener('click', function () { toggleQR(); });
   $('btn-done').addEventListener('click', finish);
+  $('btn-delete').addEventListener('click', function () {
+    if (!session) return;
+    if (!window.confirm('Foto verwijderen?\n\nJe foto wordt dan niet online bewaard en de QR-code werkt niet meer. Een print die je al hebt, blijft gewoon van jou.')) return;
+    window.pb.deleteSession(session.token, session.takenAt);
+    finish();
+  });
   $('presence-yes').addEventListener('click', function (e) { e.stopPropagation(); armPresence(); });
   $('presence-no').addEventListener('click', function (e) { e.stopPropagation(); finish(); });
   $('result').addEventListener('pointerdown', function () { if ($('presence').hidden) armPresence(); });

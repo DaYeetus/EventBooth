@@ -15,6 +15,7 @@ final class UploadQueue: ObservableObject {
         let photoCount: Int
         var kind: String? = nil       // gif / boomerang / video (leeg = foto)
         var mediaExt: String? = nil   // gif of mp4
+        var deleted: Bool? = nil      // gast wil de foto niet bewaren: van de server verwijderen
     }
 
     @Published private(set) var pendingCount = 0
@@ -108,6 +109,27 @@ final class UploadQueue: ObservableObject {
         item.printCount = printCount
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         if let meta = try? JSONEncoder().encode(item) { try? meta.write(to: metaURL) }
+        refreshCount()
+        kick()
+    }
+
+    /// Gast wil de foto niet digitaal bewaren: overal weghalen (wachtrij, archief op de iPad en de server).
+    func delete(eventId: Int, eventName: String, token: String, takenAt: Date) {
+        let dir = queueDir.appendingPathComponent(token, isDirectory: true)
+        try? fm.removeItem(at: dir)
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        var item = Item(eventId: eventId, token: token, takenAt: takenAt, printCount: 0, photoCount: 0)
+        item.deleted = true
+        if let meta = try? JSONEncoder().encode(item) {
+            try? meta.write(to: dir.appendingPathComponent("meta.json"))
+        }
+        // Archiefkopie op de iPad weghalen
+        let stamp = Self.stampFormatter.string(from: takenAt)
+        let archive = archiveDir(eventId: eventId, eventName: eventName)
+        for f in (try? fm.contentsOfDirectory(atPath: archive.path)) ?? [] where f.hasPrefix(stamp + "-") {
+            try? fm.removeItem(at: archive.appendingPathComponent(f))
+        }
+        PrintLog.shared.add("booth", "sessie \(token.prefix(6)) verwijderd op verzoek van de gast")
         refreshCount()
         kick()
     }
@@ -271,6 +293,14 @@ final class UploadQueue: ObservableObject {
                     return
                 }
                 do {
+                    if item.deleted == true {
+                        try await api.deleteSession(eventId: item.eventId, token: item.token)
+                        try? fm.removeItem(at: dir)
+                        lastError = nil
+                        retryDelay = 5
+                        refreshCount()
+                        continue
+                    }
                     let strip = dir.appendingPathComponent("strip.jpg")
                     let photos = (0..<item.photoCount).map { dir.appendingPathComponent("photo_\($0 + 1).jpg") }
                         .filter { fm.fileExists(atPath: $0.path) }
@@ -285,7 +315,10 @@ final class UploadQueue: ObservableObject {
                                                 poster: fm.fileExists(atPath: poster.path) ? poster : nil)
                     // Is de printteller tijdens het uploaden veranderd? Dan alleen die nog versturen.
                     let metaURL = dir.appendingPathComponent("meta.json")
-                    if var latest = (try? Data(contentsOf: metaURL)).flatMap({ try? JSONDecoder().decode(Item.self, from: $0) }),
+                    if let latest = (try? Data(contentsOf: metaURL)).flatMap({ try? JSONDecoder().decode(Item.self, from: $0) }),
+                       latest.deleted == true {
+                        // Tijdens het uploaden verwijderd: de verwijderopdracht blijft in de wachtrij staan
+                    } else if var latest = (try? Data(contentsOf: metaURL)).flatMap({ try? JSONDecoder().decode(Item.self, from: $0) }),
                        latest.printCount != item.printCount {
                         for f in (try? fm.contentsOfDirectory(atPath: dir.path)) ?? [] where f.hasSuffix(".jpg") || f.hasPrefix("media.") {
                             try? fm.removeItem(at: dir.appendingPathComponent(f))

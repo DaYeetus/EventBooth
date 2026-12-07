@@ -295,6 +295,13 @@ final class BoothModel: ObservableObject {
         enterIdle()
     }
 
+    /// Gast wil de foto niet digitaal bewaren: overal verwijderen en terug naar het startscherm
+    func deleteSession() {
+        guard let r = result else { return }
+        uploads.delete(eventId: r.eventId, eventName: r.eventName, token: r.token, takenAt: r.takenAt)
+        finishSession()
+    }
+
     func toggleQR() {
         touch()
         showQR.toggle()
