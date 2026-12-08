@@ -3,7 +3,6 @@ import SwiftUI
 /// Beheer (achter de pincode): event, camera, LED-ring, printers, server.
 @MainActor
 struct AdminView: View {
-    @EnvironmentObject var discovery: PrinterDiscovery
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var settings: AppSettings
     @EnvironmentObject var store: EventStore
@@ -205,9 +204,6 @@ struct AdminView: View {
             }
             .navigationTitle("Beheer")
             .navigationDestination(isPresented: $showQuick) { QuickSettingsView() }
-            .sheet(isPresented: Binding(get: { discovery.offer != nil }, set: { if !$0 { discovery.offer = nil } })) {
-                PrinterOfferSheet(printers: discovery.offer ?? [])
-            }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Naar photobooth") { dismiss() }.bold()
