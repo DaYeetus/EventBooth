@@ -31,6 +31,7 @@ struct PrinterSettingsView: View {
 @MainActor
 struct PrinterControls: View {
     @EnvironmentObject var printer: PrintService
+    @EnvironmentObject var discovery: PrinterDiscovery
     @EnvironmentObject var store: EventStore
     var compact = false
     /// Ontwikkelaarsmenu: testprints, verbinding controleren en printer via IP-adres
@@ -71,6 +72,17 @@ struct PrinterControls: View {
             if let v = PresentationAnchor.topView() {
                 printer.pickPrinter(profile, from: v, rect: CGRect(x: v.bounds.midX, y: v.bounds.midY, width: 1, height: 1))
             }
+        }
+        if !developer {
+            Button {
+                discovery.check(printer: printer, profile: profile, force: true)
+            } label: {
+                HStack {
+                    Text("Printers op het netwerk zoeken")
+                    if discovery.searching { Spacer(); ProgressView() }
+                }
+            }
+            .disabled(discovery.searching)
         }
         if !compact && !developer { Button("Printer van DSLR-laptop…") { shared = true } }
         if developer, printer.printerName(profile) != nil {

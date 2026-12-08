@@ -9,6 +9,7 @@ struct PhotoboothApp: App {
     @StateObject private var printer: PrintService
     @StateObject private var uploads: UploadQueue
     @StateObject private var booth: BoothModel
+    @StateObject private var discovery = PrinterDiscovery()
 
     init() {
         CrashLog.install()
@@ -38,6 +39,7 @@ struct PhotoboothApp: App {
                 .environmentObject(printer)
                 .environmentObject(uploads)
                 .environmentObject(booth)
+                .environmentObject(discovery)
                 .preferredColorScheme(.dark)
         }
     }
@@ -52,6 +54,7 @@ struct RootView: View {
     @EnvironmentObject var booth: BoothModel
     @EnvironmentObject var uploads: UploadQueue
     @EnvironmentObject var printer: PrintService
+    @EnvironmentObject var discovery: PrinterDiscovery
     @Environment(\.scenePhase) private var scenePhase
     @State private var started = false
     @State private var devLog = DevLogUploader()
@@ -71,7 +74,15 @@ struct RootView: View {
             }) {
                 AdminView()
             }
+            .sheet(isPresented: Binding(get: { discovery.offer != nil && !settings.adminOpen },
+                                        set: { if !$0 { discovery.offer = nil } })) {
+                PrinterOfferSheet(printers: discovery.offer ?? [])
+            }
             .onAppear(perform: startUp)
+            .onChange(of: store.current?.id) { _, id in
+                // Net een event gekozen: kijken of de printer er is, anders de lijst met printers aanbieden
+                if id != nil && !settings.isDemo { offerPrinters(after: 2) }
+            }
             .onChange(of: store.current) { _, _ in
                 // Niet terug naar het startscherm (en de startscherm-verlichting) terwijl het beheermenu open is,
                 // bijv. bij camera afstellen met de flits aan
@@ -103,6 +114,15 @@ struct RootView: View {
             }
     }
 
+    /// Na het aanzetten of het kiezen van een event: zoeken naar printers en zo nodig de lijst tonen
+    private func offerPrinters(after seconds: Double) {
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            guard !booth.isBusy else { return }
+            discovery.check(printer: printer, profile: store.current?.layout.printerProfile ?? .strip)
+        }
+    }
+
     private func startUp() {
         guard !started else { return }
         started = true
@@ -112,6 +132,7 @@ struct RootView: View {
         if !settings.isStation { camera.requestAccessAndStart() }
         printer.requestLocalNetworkAccess()   // vraagt meteen om 'Lokaal netwerk' (nodig voor AirPrint)
         printer.startWarmUp()                 // printers alvast opzoeken, zodat printen meteen werkt
+        if !settings.isDemo { offerPrinters(after: 8) }   // net aangezet: printer er niet? lijst aanbieden
         camera.apply(settings.camera)
 
         led.enabled = settings.ledEnabled && !settings.isStation
