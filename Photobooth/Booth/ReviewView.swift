@@ -116,6 +116,8 @@ struct ReviewView: View {
     @ViewBuilder
     private func side(qrInside: Bool, compact: Bool) -> some View {
         if let r = booth.result {
+          VStack(spacing: 0) {
+            if qrInside { Spacer(minLength: 0) }
             VStack(spacing: compact ? 16 : 24) {
                 Text(r.kind == .photo ? "Wat een plaatje!" : (r.kind == .video ? "Top video!" : "Wat leuk!"))
                     .font(.system(size: compact ? 38 : 50, weight: .heavy, design: .rounded))
@@ -168,38 +170,51 @@ struct ReviewView: View {
                         .foregroundStyle(textColor.opacity(0.6))
                 }
 
-                HStack(spacing: 16) {
+                // Zijkolom: Opnieuw en Verwijderen onder elkaar, Klaar onderaan de kolom.
+                // Onder de foto: alles naast elkaar.
+                (qrInside ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 16))) {
                     if r.allowRetake && booth.printedThisSession == 0 && booth.printState != .printing {
-                        Button { booth.retake() } label: {
-                            Label("Opnieuw", systemImage: "arrow.counterclockwise")
-                                .font(.system(size: 22, weight: .bold, design: .rounded))
-                                .padding(.horizontal, 30)
-                                .padding(.vertical, 14)
-                                .background(Capsule().stroke(textColor.opacity(0.6), lineWidth: 2))
-                        }
-                        .buttonStyle(.plain)
+                        smallButton("Opnieuw", icon: "arrow.counterclockwise", strength: 0.6) { booth.retake() }
                     }
-                    Button { confirmDelete = true } label: {
-                        Label("Verwijderen", systemImage: "trash")
-                            .font(.system(size: 22, weight: .bold, design: .rounded))
-                            .padding(.horizontal, 26)
-                            .padding(.vertical, 14)
-                            .background(Capsule().stroke(textColor.opacity(0.45), lineWidth: 2))
-                            .opacity(0.85)
-                    }
-                    .buttonStyle(.plain)
-                    // Direct terug naar het startscherm
-                    Button { booth.finishSession() } label: {
-                        Label("Klaar", systemImage: "checkmark")
-                            .font(.system(size: 22, weight: .bold, design: .rounded))
-                            .padding(.horizontal, 34)
-                            .padding(.vertical, 14)
-                            .background(Capsule().stroke(textColor.opacity(0.7), lineWidth: 2))
-                    }
-                    .buttonStyle(.plain)
+                    smallButton("Verwijderen", icon: "trash", strength: 0.45) { confirmDelete = true }
+                    if !qrInside { klaarButton }
                 }
             }
+            if qrInside {
+                Spacer(minLength: 0)
+                klaarButton.padding(.bottom, compact ? 20 : 34)
+            }
+          }
+          .frame(maxHeight: qrInside ? .infinity : nil)
         }
+    }
+
+    /// Direct terug naar het startscherm
+    private var klaarButton: some View {
+        Button { booth.finishSession() } label: {
+            Label("Klaar", systemImage: "checkmark")
+                .font(.system(size: 24, weight: .bold, design: .rounded))
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, 44)
+                .padding(.vertical, 16)
+                .background(Capsule().stroke(textColor.opacity(0.75), lineWidth: 2))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func smallButton(_ title: String, icon: String, strength: Double, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .font(.system(size: 19, weight: .semibold, design: .rounded))
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, 22)
+                .padding(.vertical, 11)
+                .background(Capsule().stroke(textColor.opacity(strength), lineWidth: 1.5))
+                .opacity(0.9)
+        }
+        .buttonStyle(.plain)
     }
 
     private var printTitle: String {
