@@ -47,6 +47,16 @@ struct QuickSettingsView: View {
                 }
             }
 
+            if !settings.isStation, store.current?.settings.greenscreen?.enabled == true {
+                Section {
+                    NavigationLink { GreenScreenSetupView() } label: {
+                        Label("Greenscreen afstellen (kleur groen kiezen)", systemImage: "eyedropper")
+                    }
+                } header: { Text("Greenscreen") } footer: {
+                    Text("Dit event is een greenscreen-event. Wijs het groene doek aan in het live-beeld en bekijk meteen het resultaat.")
+                }
+            }
+
             Section {
                 PrinterControls(compact: true)
                 NavigationLink("Meer printerinstellingen") { PrinterSettingsView() }
