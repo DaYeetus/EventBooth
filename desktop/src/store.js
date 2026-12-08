@@ -53,19 +53,46 @@ function merge(base, extra) {
   return out;
 }
 
+// De photobooth-code versleuteld op schijf (Windows: DPAPI, Mac: Sleutelhanger, Linux: keyring als die er is)
+function crypt() {
+  try {
+    const { safeStorage } = require('electron');
+    return safeStorage && safeStorage.isEncryptionAvailable() ? safeStorage : null;
+  } catch (e) { return null; }
+}
+
 class Store {
   constructor(dir) {
     this.file = path.join(dir, 'instellingen.json');
     this.data = merge(DEFAULTS, {});
-    try { this.data = merge(DEFAULTS, JSON.parse(fs.readFileSync(this.file, 'utf8'))); } catch (e) { /* eerste start */ }
+    let raw = {};
+    try { raw = JSON.parse(fs.readFileSync(this.file, 'utf8')); } catch (e) { /* eerste start */ }
+    const enc = raw.deviceKeyEnc;
+    delete raw.deviceKeyEnc;
+    this.data = merge(DEFAULTS, raw);
+    const c = crypt();
+    if (enc && c) {
+      try { this.data.deviceKey = c.decryptString(Buffer.from(enc, 'base64')); } catch (e) { this.data.deviceKey = ''; }
+    }
+    // Oude instellingen met de code als leesbare tekst: meteen versleuteld opnieuw wegschrijven
+    if (c && raw.deviceKey) this.write();
   }
   get() { return this.data; }
   set(patch) {
     this.data = merge(this.data, patch || {});
-    const tmp = this.file + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(this.data, null, 2));
-    fs.renameSync(tmp, this.file);
+    this.write();
     return this.data;
+  }
+  write() {
+    const out = Object.assign({}, this.data);
+    const c = crypt();
+    if (c && out.deviceKey) {
+      out.deviceKeyEnc = c.encryptString(out.deviceKey).toString('base64');
+      out.deviceKey = '';
+    }
+    const tmp = this.file + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(out, null, 2), { mode: 0o600 });
+    fs.renameSync(tmp, this.file);
   }
 }
 

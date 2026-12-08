@@ -234,7 +234,9 @@
       var els = items.map(function (it, i) {
         var b = document.createElement('button');
         b.type = 'button'; b.className = 'bg-opt';
-        b.innerHTML = '<img alt="" src="' + it.img + '">' + (it.label ? '<em>' + it.label + '</em>' : '<span>' + (i + 1) + '</span>');
+        // Opgebouwd met DOM-elementen: tekst van de server komt nooit als HTML in de pagina
+        var im = document.createElement('img'); im.alt = ''; im.src = it.img; b.appendChild(im);
+        var lb = document.createElement(it.label ? 'em' : 'span'); lb.textContent = it.label ? it.label : String(i + 1); b.appendChild(lb);
         b.addEventListener('click', function (e) { e.stopPropagation(); done(i); });
         grid.appendChild(b);
         return b;

@@ -299,7 +299,18 @@ struct ServerSettingsView: View {
 
     private func save() async {
         let k = key.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        settings.serverURL = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Alleen een versleuteld (https) adres: de code gaat bij elk verzoek mee
+        let newURL = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let u = URL(string: newURL), u.scheme?.lowercased() == "https", u.host != nil else {
+            result = "❌ Het server-adres moet met https:// beginnen."
+            return
+        }
+        if newURL != settings.serverURL && k.isEmpty {
+            // Ander adres: de bestaande code nooit automatisch naar een nieuwe server sturen
+            result = "Vul de code opnieuw in om het nieuwe server-adres te gebruiken."
+            return
+        }
+        settings.serverURL = newURL
         // Hoofdletters alleen voor de nieuwe codes (met streepjes); oude lange sleutels ongewijzigd
         settings.deviceKey = k.contains("-") ? k : key.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let api = APIClient(settings: settings) else {

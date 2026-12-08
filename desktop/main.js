@@ -244,6 +244,12 @@ function setupIPC() {
   ipcMain.handle('state:get', () => stateForRenderer());
   ipcMain.handle('settings:set', (e, patch) => {
     const before = store.get().kiosk;
+    // Server-adres: alleen https, en de bestaande code nooit automatisch naar een ander adres sturen
+    if (patch && typeof patch.serverURL === 'string' && patch.serverURL.trim() !== store.get().serverURL) {
+      patch.serverURL = patch.serverURL.trim();
+      if (!/^https:\/\/[^\s/]+/i.test(patch.serverURL)) { delete patch.serverURL; }
+      else if (!('deviceKey' in patch) || !String(patch.deviceKey || '').trim()) { patch.deviceKey = ''; }
+    }
     if (patch && 'deviceKey' in patch && patch.deviceKey !== store.get().deviceKey) Object.assign(patch, { codeRejected: false, codeMessage: '' });
     const s = store.set(patch);
     if (win && patch && 'kiosk' in patch && patch.kiosk !== before) { win.setKiosk(!!s.kiosk); win.setFullScreen(!!s.kiosk); }
