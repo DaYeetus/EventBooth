@@ -96,114 +96,14 @@ struct GreenScreenSetupView: View {
         guard let c = store.current?.settings.camera else { return false }
         return c.mirrorPreview != c.mirrorPhoto
     }
+    private var keySwatch: Color { Color(red: Double(usedKey.x), green: Double(usedKey.y), blue: Double(usedKey.z)) }
     private var backgrounds: [AssetInfo] { store.current?.greenScreenBackgrounds ?? [] }
     private var bgImage: UIImage? { backgrounds.indices.contains(bgIndex) ? store.image(asset: backgrounds[bgIndex].id) : nil }
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
-            VStack(spacing: 12) {
-                Picker("", selection: $showResult) {
-                    Text("Groen aanwijzen").tag(false)
-                    Text("Resultaat").tag(true)
-                }
-                .pickerStyle(.segmented)
-
-                ZStack(alignment: .bottomTrailing) {
-                    // Houdt de camera aan; we tonen zelf de bewerkte beelden
-                    CameraPreview(camera: camera, active: true, fill: false).opacity(0.01)
-                    Color.black
-                    if let img = showResult ? (keyed ?? raw) : raw {
-                        GeometryReader { geo in
-                            let fit = fittedRect(CGSize(width: img.width, height: img.height), in: geo.size)
-                            ZStack(alignment: .topLeading) {
-                                Image(decorative: img, scale: 1)
-                                    .resizable().scaledToFit()
-                                    .scaleEffect(x: mirrored ? -1 : 1, y: 1)
-                                    .frame(width: geo.size.width, height: geo.size.height)
-                                if !showResult, let p = picked {
-                                    Circle().stroke(.white, lineWidth: 3)
-                                        .background(Circle().fill(Color(red: Double(usedKey.x), green: Double(usedKey.y), blue: Double(usedKey.z))))
-                                        .frame(width: 34, height: 34)
-                                        .shadow(radius: 3)
-                                        .position(x: fit.minX + p.x * fit.width, y: fit.minY + p.y * fit.height)
-                                }
-                            }
-                            .contentShape(Rectangle())
-                            .gesture(SpatialTapGesture().onEnded { v in
-                                if !showResult { pick(at: v.location, fit: fit) }
-                            })
-                        }
-                    } else {
-                        ProgressView().tint(.white).frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
-                    // Bij het aanwijzen klein het resultaat erbij
-                    if !showResult, let keyed {
-                        Image(decorative: keyed, scale: 1)
-                            .resizable().scaledToFit()
-                            .scaleEffect(x: mirrored ? -1 : 1, y: 1)
-                            .frame(width: 220)
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
-                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(.white, lineWidth: 2))
-                            .padding(12)
-                            .allowsHitTesting(false)
-                    }
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-
-                Text(showResult ? "Zo komen de foto's eruit te zien." : "Tik in het beeld op het groene doek om precies die kleur groen te kiezen.")
-                    .font(.footnote).foregroundStyle(.secondary)
-                Toggle("Flits aan tijdens afstellen", isOn: $flashOn)
-                    .disabled(store.current == nil)
-            }
-            .padding()
-            .frame(maxWidth: .infinity)
-
-            Form {
-                Section {
-                    HStack(spacing: 14) {
-                        RoundedRectangle(cornerRadius: 10)
-                            .fill(Color(red: Double(usedKey.x), green: Double(usedKey.y), blue: Double(usedKey.z)))
-                            .frame(width: 48, height: 48)
-                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(.secondary.opacity(0.4)))
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(gs.keyColor.isEmpty ? "Automatisch" : gs.keyColor.uppercased()).font(.headline)
-                            Text(gs.keyColor.isEmpty ? "Gemeten uit de bovenrand van het beeld" : "Aangewezen in het beeld")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                    if !gs.keyColor.isEmpty {
-                        Button("Weer automatisch meten") { gs.keyColor = ""; picked = nil }
-                    }
-                } header: { Text("Kleur van het doek") } footer: {
-                    Text("Tik links in het beeld op het groen. Kies een plek die gemiddeld belicht is, niet de felste of donkerste plek.")
-                }
-
-                Section {
-                    slider("Gevoeligheid", value: $gs.sensitivity)
-                    slider("Zachte rand", value: $gs.softness)
-                    slider("Groene gloed wegfilteren", value: $gs.spill)
-                } header: { Text("Afstelling") } footer: {
-                    Text("Blijft er groen staan? Zet de gevoeligheid hoger. Verdwijnen er stukjes van mensen? Zet hem lager. Groene randjes om haar en kleding: zet de groene gloed hoger.")
-                }
-
-                if backgrounds.isEmpty {
-                    Section {
-                        Text("Nog geen greenscreen-achtergronden. Voeg ze toe op de website bij het event › Greenscreen. Tot die tijd zie je een ruitjespatroon.")
-                            .foregroundStyle(.secondary)
-                    }
-                } else {
-                    Section("Voorbeeld met achtergrond") {
-                        Picker("Achtergrond", selection: $bgIndex) {
-                            ForEach(backgrounds.indices, id: \.self) { i in Text("Achtergrond \(i + 1)").tag(i) }
-                        }
-                    }
-                }
-
-                if let saveNote {
-                    Section { Text(saveNote).foregroundStyle(.secondary) }
-                }
-            }
-            .frame(width: 430)
+            previewColumn
+            controls
         }
         .navigationTitle("Greenscreen")
         .onAppear {
@@ -226,6 +126,121 @@ struct GreenScreenSetupView: View {
             guard let ev = store.current else { return }
             if on { led.flashOn(ev.settings.led) } else { led.startIdle(ev.settings.led) }
         }
+    }
+
+    // MARK: Onderdelen (los, zodat de compiler het snel kan nagaan)
+
+    private var previewColumn: some View {
+        VStack(spacing: 12) {
+            Picker("", selection: $showResult) {
+                Text("Groen aanwijzen").tag(false)
+                Text("Resultaat").tag(true)
+            }
+            .pickerStyle(.segmented)
+
+            ZStack(alignment: .bottomTrailing) {
+                // Houdt de camera aan; we tonen zelf de bewerkte beelden
+                CameraPreview(camera: camera, active: true, fill: false).opacity(0.01)
+                Color.black
+                cameraImage
+                // Bij het aanwijzen klein het resultaat erbij
+                if !showResult, let keyed {
+                    Image(decorative: keyed, scale: 1)
+                        .resizable().scaledToFit()
+                        .scaleEffect(x: mirrored ? -1 : 1, y: 1)
+                        .frame(width: 220)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(.white, lineWidth: 2))
+                        .padding(12)
+                        .allowsHitTesting(false)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+
+            Text(showResult ? "Zo komen de foto's eruit te zien." : "Tik in het beeld op het groene doek om precies die kleur groen te kiezen.")
+                .font(.footnote).foregroundStyle(.secondary)
+            Toggle("Flits aan tijdens afstellen", isOn: $flashOn)
+                .disabled(store.current == nil)
+        }
+        .padding()
+        .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder
+    private var cameraImage: some View {
+        if let img = showResult ? (keyed ?? raw) : raw {
+            GeometryReader { geo in
+                let fit = fittedRect(CGSize(width: img.width, height: img.height), in: geo.size)
+                ZStack(alignment: .topLeading) {
+                    Image(decorative: img, scale: 1)
+                        .resizable().scaledToFit()
+                        .scaleEffect(x: mirrored ? -1 : 1, y: 1)
+                        .frame(width: geo.size.width, height: geo.size.height)
+                    if !showResult, let p = picked {
+                        Circle().stroke(.white, lineWidth: 3)
+                            .background(Circle().fill(keySwatch))
+                            .frame(width: 34, height: 34)
+                            .shadow(radius: 3)
+                            .position(x: fit.minX + p.x * fit.width, y: fit.minY + p.y * fit.height)
+                    }
+                }
+                .contentShape(Rectangle())
+                .gesture(SpatialTapGesture().onEnded { v in
+                    if !showResult { pick(at: v.location, fit: fit) }
+                })
+            }
+        } else {
+            ProgressView().tint(.white).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private var controls: some View {
+        Form {
+            Section {
+                HStack(spacing: 14) {
+                    RoundedRectangle(cornerRadius: 10)
+                        .fill(keySwatch)
+                        .frame(width: 48, height: 48)
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(.secondary.opacity(0.4)))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(gs.keyColor.isEmpty ? "Automatisch" : gs.keyColor.uppercased()).font(.headline)
+                        Text(gs.keyColor.isEmpty ? "Gemeten uit de bovenrand van het beeld" : "Aangewezen in het beeld")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                if !gs.keyColor.isEmpty {
+                    Button("Weer automatisch meten") { gs.keyColor = ""; picked = nil }
+                }
+            } header: { Text("Kleur van het doek") } footer: {
+                Text("Tik links in het beeld op het groen. Kies een plek die gemiddeld belicht is, niet de felste of donkerste plek.")
+            }
+
+            Section {
+                slider("Gevoeligheid", value: $gs.sensitivity)
+                slider("Zachte rand", value: $gs.softness)
+                slider("Groene gloed wegfilteren", value: $gs.spill)
+            } header: { Text("Afstelling") } footer: {
+                Text("Blijft er groen staan? Zet de gevoeligheid hoger. Verdwijnen er stukjes van mensen? Zet hem lager. Groene randjes om haar en kleding: zet de groene gloed hoger.")
+            }
+
+            if backgrounds.isEmpty {
+                Section {
+                    Text("Nog geen greenscreen-achtergronden. Voeg ze toe op de website bij het event › Greenscreen. Tot die tijd zie je een ruitjespatroon.")
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                Section("Voorbeeld met achtergrond") {
+                    Picker("Achtergrond", selection: $bgIndex) {
+                        ForEach(backgrounds.indices, id: \.self) { i in Text("Achtergrond \(i + 1)").tag(i) }
+                    }
+                }
+            }
+
+            if let saveNote {
+                Section { Text(saveNote).foregroundStyle(.secondary) }
+            }
+        }
+        .frame(width: 430)
     }
 
     // MARK: Camera
