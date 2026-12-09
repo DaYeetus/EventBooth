@@ -63,6 +63,11 @@ struct QuickSettingsView: View {
             } header: { Text("Printer (alle formaten)") }
         }
         .navigationTitle("Snelle instellingen")
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                BoothButton { settings.adminOpen = false }
+            }
+        }
         .onAppear { printer.requestLocalNetworkAccess() }
     }
 }

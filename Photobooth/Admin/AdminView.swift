@@ -206,7 +206,7 @@ struct AdminView: View {
             .navigationDestination(isPresented: $showQuick) { QuickSettingsView() }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Naar photobooth") { dismiss() }.bold()
+                    BoothButton { dismiss() }
                 }
             }
         }
@@ -580,5 +580,21 @@ struct PinChangeView: View {
             if let message { Text(message).foregroundStyle(.red) }
         }
         .navigationTitle("Pincode")
+    }
+}
+
+/// Grote, opvallende knop terug naar de photobooth (rechtsboven in het beheer)
+struct BoothButton: View {
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Label("Naar photobooth", systemImage: "camera.fill")
+                .labelStyle(.titleAndIcon)
+                .font(.headline)
+                .padding(.horizontal, 6)
+        }
+        .buttonStyle(.borderedProminent)
+        .controlSize(.large)
+        .tint(.green)
     }
 }
