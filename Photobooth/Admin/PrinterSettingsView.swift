@@ -72,6 +72,10 @@ struct PrinterControls: View {
                 printer.pickPrinter(profile, from: v, rect: CGRect(x: v.bounds.midX, y: v.bounds.midY, width: 1, height: 1))
             }
         }
+        if printer.queuedJobs > 0 {
+            // Prints die wachten omdat de printserver even niet antwoordt
+            Button("Printrij leegmaken (\(printer.queuedJobs) wachten)", role: .destructive) { printer.clearQueue() }
+        }
         if !compact && !developer { Button("Printer van DSLR-laptop…") { shared = true } }
         if developer, printer.printerName(profile) != nil {
             Button("Zelfde printer via IP-adres…") { ipText = ""; askIP = true }

@@ -16,6 +16,11 @@ enum DirectIPP {
         var hostHeader: String? = nil
 
         var acceptsJPEG: Bool { formats.isEmpty || formats.contains { $0.lowercased() == "image/jpeg" } }
+
+        /// Zelfde printserver, met of zonder versleuteling
+        func with(tls: Bool) -> Target {
+            Target(endpoint: endpoint, tls: tls, resource: resource, formats: formats, label: label, hostHeader: hostHeader)
+        }
     }
 
     struct Failure: LocalizedError {
@@ -300,7 +305,8 @@ enum DirectIPP {
         }
         hosts.append("localhost:\(port)")
         hosts.append("localhost")
-        for tls in [t.tls, !t.tls] {
+        // Eerst zonder versleuteling: op het eigen netwerk is ipp genoeg en veel lichter voor een kleine printserver
+        for tls in [false, true] {
             for h in hosts {
                 let v = Target(endpoint: t.endpoint, tls: tls, resource: t.resource, formats: t.formats, label: t.label, hostHeader: h)
                 if await ping(v, timeout: 4) {

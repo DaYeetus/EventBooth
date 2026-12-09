@@ -33,7 +33,17 @@ final class PrintService: NSObject, ObservableObject {
         let storeKey = "ippPinned_" + key
         if !refresh {
             if let t = targets[key] { return t }
-            if let saved = UserDefaults.standard.string(forKey: storeKey), let t = DirectIPP.decode(saved) {
+            if let saved = UserDefaults.standard.string(forKey: storeKey), var t = DirectIPP.decode(saved) {
+                // Eenmalig: werkt het ook zonder versleuteling (ipp)? Dat is veel lichter voor de printserver.
+                if t.tls, !UserDefaults.standard.bool(forKey: storeKey + "_plainChecked") {
+                    UserDefaults.standard.set(true, forKey: storeKey + "_plainChecked")
+                    let plain = t.with(tls: false)
+                    if await ipp({ await DirectIPP.ping(plain, timeout: 4) }) {
+                        PrintLog.shared.add("kalibratie", "zonder versleuteling (ipp) werkt ook: dat gebruiken we voortaan")
+                        t = plain
+                        if let enc = DirectIPP.encode(t) { UserDefaults.standard.set(enc, forKey: storeKey) }
+                    }
+                }
                 targets[key] = t
                 return t
             }
@@ -42,7 +52,7 @@ final class PrintService: NSObject, ObservableObject {
         let pinned = await DirectIPP.pin(found) ?? found
         // Uitzoeken welke variant de printserver accepteert (Host-header, ipp/ipps)
         let origHost = (URLComponents(url: p.url, resolvingAgainstBaseURL: false)?.percentEncodedHost ?? p.url.host)?.removingPercentEncoding
-        guard let t = await DirectIPP.calibrate(pinned, originalHost: origHost) else {
+        guard let t = await ipp({ await DirectIPP.calibrate(pinned, originalHost: origHost) }) else {
             lastCalibrationFail = Date()
             return pinned        // werkt (nog) niet direct; print() valt dan terug op iOS
         }
@@ -54,14 +64,147 @@ final class PrintService: NSObject, ObservableObject {
     /// Houdt de verbinding met de printserver warm: elke 20 s een klein berichtje. Daardoor slaapt
     /// de wifi/printserver niet in en is de eerste print net zo snel als de volgende.
     private func keepWarm() async {
+        // Staat er iets in de printrij of laten we de printserver even met rust? Dan niet pingen:
+        // de wachtrij zelf houdt contact, en extra verzoeken maken een drukke printserver alleen trager.
+        guard queue.isEmpty, Date() >= quietUntil else { return }
         for profile in uniqueProfiles {
             guard let p = printer(profile), let t = await directTarget(p) else { continue }
-            if await DirectIPP.ping(t) {
+            if await ipp({ await DirectIPP.ping(t) }) {
                 lastContact[p.url.absoluteString] = Date()
-            } else if lastCalibrationFail.map({ Date().timeIntervalSince($0) > 300 }) ?? true,
-                      let fresh = await directTarget(p, refresh: true), await DirectIPP.ping(fresh) {
+            } else if await addressMoved(t),
+                      lastCalibrationFail.map({ Date().timeIntervalSince($0) > 300 }) ?? true,
+                      let fresh = await directTarget(p, refresh: true), await ipp({ await DirectIPP.ping(fresh) }) {
                 lastContact[p.url.absoluteString] = Date()     // printserver had een ander IP-adres gekregen
             }
+        }
+    }
+
+    /// Is het bewaarde adres helemaal niet meer bereikbaar (ander IP)? Zo niet, dan is de printserver
+    /// alleen druk en heeft opnieuw zoeken/uitproberen geen zin (dat maakt het juist erger).
+    private func addressMoved(_ t: DirectIPP.Target) async -> Bool {
+        guard case let .hostPort(h, port) = t.endpoint, case let .ipv4(a) = h else { return true }
+        return !(await DirectIPP.tcpReachable("\(a)", port: port, timeout: 3))
+    }
+
+    // MARK: Eén verzoek tegelijk naar de printserver
+
+    /// Kleine printservers lopen vast als er veel verbindingen tegelijk openstaan (pings, printopdrachten,
+    /// uitproberen). Daarom gaat al het verkeer naar de printserver één voor één.
+    private var ippLocked = false
+    private var ippWaiters: [CheckedContinuation<Void, Never>] = []
+    private func ipp<T>(_ body: () async -> T) async -> T {
+        while ippLocked { await withCheckedContinuation { ippWaiters.append($0) } }
+        ippLocked = true
+        defer {
+            ippLocked = false
+            if !ippWaiters.isEmpty { ippWaiters.removeFirst().resume() }
+        }
+        return await body()
+    }
+
+    // MARK: Printrij
+
+    /// Printopdrachten gaan via een eigen rij: één tegelijk, en pas de volgende als de printserver de vorige
+    /// heeft aangenomen. Antwoordt de printserver even niet (druk), dan wachten we steeds iets langer
+    /// (5, 10, 20, 40, 60 s) in plaats van hem te bestoken; de prints blijven in de rij en komen alsnog.
+    private struct QueuedJob {
+        let jpeg: Data
+        let sheet: UIImage
+        let printer: UIPrinter
+        let jobName: String
+        let added = Date()
+    }
+    private var queue: [QueuedJob] = []
+    private var queueTask: Task<Void, Never>?
+    private var quietUntil = Date.distantPast
+    private var failStreak = 0
+    @Published private(set) var queuedJobs = 0
+    /// Prints die langer dan dit in de rij staan, vervallen (gast is al weg)
+    private let maxQueueAge: TimeInterval = 15 * 60
+
+    /// Prints in de rij weggooien (beheer)
+    func clearQueue() {
+        let n = queue.count
+        queue.removeAll()
+        queuedJobs = 0
+        if n > 0 { PrintLog.shared.add("print", "printrij leeggemaakt (\(n) weg)") }
+    }
+
+    private func enqueue(_ job: QueuedJob) {
+        if queue.count >= 20 {            // geheugen sparen: de oudste vervalt
+            let old = queue.remove(at: 1 < queue.count ? 1 : 0)
+            PrintLog.shared.add("fout", "printrij vol: '\(old.jobName)' vervallen")
+        }
+        queue.append(job)
+        queuedJobs = queue.count
+        runQueue()
+    }
+
+    private func runQueue() {
+        guard queueTask == nil else { return }
+        queueTask = Task { @MainActor [weak self] in
+            while let self, let job = self.queue.first {
+                let wait = self.quietUntil.timeIntervalSinceNow
+                if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
+                guard self.queue.first?.added == job.added else { continue }      // rij is intussen leeggemaakt
+                if Date().timeIntervalSince(job.added) > self.maxQueueAge {
+                    self.queue.removeFirst(); self.queuedJobs = self.queue.count
+                    PrintLog.shared.add("fout", "print '\(job.jobName)' vervallen: stond langer dan 15 min in de rij")
+                    continue
+                }
+                await self.sendQueued(job)
+            }
+            self?.queueTask = nil
+        }
+    }
+
+    private func sendQueued(_ job: QueuedJob) async {
+        let log = PrintLog.shared
+        guard let t = await directTarget(job.printer), t.acceptsJPEG else {
+            backOff("printserver niet gevonden")
+            return
+        }
+        let t0 = PrintLog.now()
+        let err: Error? = await ipp({
+            do {
+                try await DirectIPP.send(job.jpeg, to: t, jobName: job.jobName, timeout: 25, waitForReply: true)
+                return nil
+            } catch {
+                return error
+            }
+        })
+        if err == nil {
+            queue.removeFirst(); queuedJobs = queue.count
+            failStreak = 0
+            lastContact[job.printer.url.absoluteString] = Date()
+            let waited = Date().timeIntervalSince(job.added)
+            log.add("print", "'\(job.jobName)' aangenomen door de printserver na \(PrintLog.ms(t0))" + (waited > 3 ? " (stond \(Int(waited)) s in de rij)" : "") + (queue.isEmpty ? "" : ", nog \(queue.count) in de rij"))
+            if waited > 3 { lastPrint = (true, Date(), "print uit de rij alsnog verstuurd") }
+        } else if let f = err as? DirectIPP.Failure, f.rejected {
+            // Echt geweigerd: deze ene via iOS proberen, daarna door met de rest
+            queue.removeFirst(); queuedJobs = queue.count
+            failStreak = 0
+            lastError = "Directe print geweigerd (\(f.message)); via iOS geprint."
+            log.add("print", "'\(job.jobName)' geweigerd: \(f.message); via iOS")
+            _ = await printViaIOS(sheet: job.sheet, copies: 1, printer: job.printer, jobName: job.jobName)
+        } else {
+            backOff(err?.localizedDescription ?? "onbekend")
+            // Na een paar keer: misschien heeft de printserver een ander IP gekregen
+            if failStreak >= 3, await addressMoved(t), lastCalibrationFail.map({ Date().timeIntervalSince($0) > 120 }) ?? true {
+                _ = await directTarget(job.printer, refresh: true)
+            }
+        }
+    }
+
+    private func backOff(_ why: String) {
+        failStreak += 1
+        let delay = min(5 * pow(2, Double(failStreak - 1)), 60)
+        quietUntil = Date().addingTimeInterval(delay)
+        let oldest = queue.first.map { Int(Date().timeIntervalSince($0.added)) } ?? 0
+        PrintLog.shared.add("print", "printserver antwoordt niet (\(why)); over \(Int(delay)) s opnieuw, \(queue.count) in de rij")
+        if oldest >= 30 {
+            lastError = "Printserver antwoordt al \(oldest) s niet; \(queue.count) print(s) wachten in de rij."
+            lastPrint = (false, Date(), lastError!)
         }
     }
     private let settings: AppSettings
@@ -151,7 +294,8 @@ final class PrintService: NSObject, ObservableObject {
             for profile in uniqueProfiles {
                 guard let p = printer(profile) else { continue }
                 if directEnabled, let t = await directTarget(p) {
-                    _ = await DirectIPP.ping(t)        // printserver wakker maken terwijl de foto's gemaakt worden
+                    // printserver wakker maken terwijl de foto's gemaakt worden (niet als hij al druk is)
+                    if queue.isEmpty, Date() >= quietUntil { _ = await ipp({ await DirectIPP.ping(t) }) }
                     continue
                 }
                 guard !isFresh(p) else { continue }
@@ -238,47 +382,22 @@ final class PrintService: NSObject, ObservableObject {
         defer { log.add("print", "klaar na \(PrintLog.ms(t0)) via \(lastMethod ?? "?")") }
 
         // Snelle route: rechtstreeks naar de printserver
-        var copies = copies
         let tj = PrintLog.now()
         let cachedJPEG = Self.jpegCache.map { $0.0 == ObjectIdentifier(sheet) } ?? false
         let jpegData = directEnabled ? Self.jpeg(sheet) : nil
         if let jpegData { log.add("print", "JPEG \(jpegData.count / 1024) KB \(cachedJPEG ? "(al klaar)" : "gemaakt in \(PrintLog.ms(tj))")") }
         if directEnabled, let jpeg = jpegData {
-            var lastFail: String?
-            for attempt in 0..<2 {
-                // Tweede poging (opnieuw opzoeken + uitproberen) niet als dat net al mislukte: dan meteen via iOS
-                if attempt > 0, let f = lastCalibrationFail, Date().timeIntervalSince(f) < 300 { break }
-                let ta = PrintLog.now()
-                let target = await directTarget(printer, refresh: attempt > 0)
-                log.add("print", "poging \(attempt + 1): adres \(target.map { "\($0.endpoint)" } ?? "niet gevonden") (\(attempt > 0 ? "opnieuw opgezocht" : "bewaard/onthouden"), \(PrintLog.ms(ta)))")
-                guard let t = target, t.acceptsJPEG else {
-                    lastFail = "printserver niet gevonden of ondersteunt geen JPEG"
-                    break
-                }
-                do {
-                    while copies > 0 {
-                        // Niet wachten op het antwoord van de printserver: zodra de foto verstuurd is, zijn we klaar.
-                        // Weigert de printserver hem achteraf toch, dan printen we die ene alsnog via iOS.
-                        try await DirectIPP.send(jpeg, to: t, jobName: jobName, timeout: attempt == 0 ? 5 : 10,
-                                                 waitForReply: false) { [weak self] result in
-                            guard case let .failure(f) = result, f.rejected else { return }
-                            Task { @MainActor in
-                                guard let self else { return }
-                                self.lastError = "Directe print geweigerd (\(f.message)); opnieuw via iOS geprint."
-                                _ = await self.printViaIOS(sheet: sheet, copies: 1, printer: printer, jobName: jobName)
-                            }
-                        }
-                        copies -= 1
-                    }
-                    lastMethod = "Direct naar \(t.label) op \(t.endpoint) (\(t.tls ? "ipps" : "ipp"), /\(t.resource), zonder wachten)"
-                    lastContact[printer.url.absoluteString] = Date()
-                    return true
-                } catch {
-                    lastFail = error.localizedDescription
-                    log.add("print", "poging \(attempt + 1) mislukt: \(error.localizedDescription)")
-                }
+            let ta = PrintLog.now()
+            let target = await directTarget(printer)
+            log.add("print", "adres \(target.map { "\($0.endpoint)" } ?? "niet gevonden") (\(PrintLog.ms(ta)))")
+            if let t = target, t.acceptsJPEG {
+                for _ in 0..<copies { enqueue(QueuedJob(jpeg: jpeg, sheet: sheet, printer: printer, jobName: jobName)) }
+                let wait = quietUntil.timeIntervalSinceNow
+                log.add("print", "in de printrij gezet (\(queue.count) in de rij\(wait > 0 ? ", printserver krijgt nog \(Int(wait)) s rust" : ""))")
+                lastMethod = "Direct naar \(t.label) op \(t.endpoint) (\(t.tls ? "ipps" : "ipp"), /\(t.resource), via de printrij)"
+                return true
             }
-            lastMethod = "Via iOS (direct lukte niet: \(lastFail ?? "onbekend"))"
+            lastMethod = "Via iOS (printserver niet gevonden of ondersteunt geen JPEG)"
         } else {
             lastMethod = "Via iOS"
         }
