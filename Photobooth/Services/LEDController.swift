@@ -547,6 +547,16 @@ final class LEDController: NSObject, ObservableObject {
         sendColor(RGB(hex: s.countdownColor))
     }
 
+    /// Andere startscherm-verlichting (ander event gekozen of bijgewerkt): meteen tonen, tenzij de ring
+    /// nu iets anders doet (aftellen, flits bij camera afstellen, een vaste testkleur).
+    func updateIdle(_ s: LEDSettings) {
+        switch scene {
+        case .none: startIdle(s)
+        case .idle(let old) where old != s: startIdle(s)
+        default: break
+        }
+    }
+
     func flashOn(_ s: LEDSettings) {
         stopEffect()
         scene = .flash(s)

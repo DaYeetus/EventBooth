@@ -76,6 +76,8 @@ struct RootView: View {
                 // Niet terug naar het startscherm (en de startscherm-verlichting) terwijl het beheermenu open is,
                 // bijv. bij camera afstellen met de flits aan
                 if !settings.isStation && !booth.isBusy && !settings.adminOpen { booth.enterIdle() }
+                // Wel meteen de LED-ring van het (nieuwe) event, ook als het beheermenu open is
+                if !settings.isStation, let ev = store.current { led.updateIdle(ev.settings.led) }
             }
             .onChange(of: settings.isDemo) { _, demo in
                 // Code geweigerd/verwijderd: demostand. Code (weer) goed: het gekozen event terug.
