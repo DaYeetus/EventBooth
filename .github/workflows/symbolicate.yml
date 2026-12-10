@@ -1,0 +1,31 @@
+name: Crash vertalen (symbolicate)
+# Bouwt een oude versie opnieuw zoals TestFlight dat doet en vertaalt de adressen uit een crashrapport
+# naar functienamen en regelnummers. Alleen voor onderzoek; uploadt niets.
+on:
+  workflow_dispatch:
+    inputs:
+      sha: { description: "Commit van de build", required: true }
+      offsets: { description: "Offsets in de app (spatie-gescheiden, decimaal)", required: true }
+      build: { description: "Buildnummer", required: true }
+      runner: { description: "Runner", default: "macos-26-intel" }
+jobs:
+  sym:
+    runs-on: ${{ inputs.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ inputs.sha }}" }
+      - name: Archief bouwen (zonder ondertekening)
+        run: |
+          xcodebuild archive -project Photobooth.xcodeproj -scheme Photobooth -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/P.xcarchive" \
+            CURRENT_PROJECT_VERSION="${{ inputs.build }}" PRODUCT_BUNDLE_IDENTIFIER=nl.eventvrienden.photobooth \
+            CODE_SIGNING_ALLOWED=NO -quiet
+      - name: Adressen vertalen
+        run: |
+          D=$(ls -d "$RUNNER_TEMP"/P.xcarchive/dSYMs/Photobooth.app.dSYM)
+          B="$D/Contents/Resources/DWARF/Photobooth"
+          dwarfdump --uuid "$B"
+          ADDRS=""
+          for o in ${{ inputs.offsets }}; do ADDRS="$ADDRS $(printf '0x%x' $((0x100000000 + o)))"; done
+          echo "== atos"
+          atos -arch arm64 -o "$B" -l 0x100000000 $ADDRS
