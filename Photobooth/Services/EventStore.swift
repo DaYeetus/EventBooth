@@ -307,6 +307,11 @@ final class EventStore: ObservableObject {
         autoSyncOK = true
         guard remote != cfg.version || assetsIncomplete else {
             autoSyncText = "Aan · alles up-to-date (\(Date().formatted(date: .omitted, time: .standard)))"
+            // Weer verbinding en alles is bij: een oude melding (bijv. "internetverbinding is offline") opruimen
+            if lastError != nil {
+                lastError = nil
+                lastSync = Date()
+            }
             return
         }
         guard !isBusy(), current?.id == cfg.id else { return }
