@@ -10,17 +10,26 @@ struct DevGateView: View {
     @State private var message: String?
     @State private var fails = 0
     @State private var lockedUntil: Date?
+    @State private var refreshTick = 0      // opnieuw tekenen na ophalen
 
     var body: some View {
         if unlocked {
             DevMenuView()
         } else {
             Form {
-                if !DevPin.isSet {
+                if refreshTick >= 0 && !DevPin.isSet {
                     Section {
                         Text("De ontwikkelaarspin is nog niet ingesteld of nog niet ontvangen.")
+                        Button("Nu ophalen van de website") {
+                            Task {
+                                guard let api = APIClient(settings: settings) else { message = "Geen server ingesteld."; return }
+                                do { _ = try await api.ping(); message = DevPin.isSet ? nil : "Nog geen pin ontvangen. Is hij op de website ingesteld (Ontwikkelaar)?" }
+                                catch { message = "Ophalen mislukt: \(error.localizedDescription)" }
+                                refreshTick += 1
+                            }
+                        }
                     } footer: {
-                        Text("Stel hem in op de website met het ontwikkelaarsaccount (Ontwikkelaar). De iPad krijgt hem bij de volgende verbinding met de website.")
+                        Text("Stel hem in op de website met het ontwikkelaarsaccount (Ontwikkelaar). De iPad haalt hem binnen een minuut op.")
                     }
                 } else {
                     Section {

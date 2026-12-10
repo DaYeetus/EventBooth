@@ -189,6 +189,7 @@ final class DiagnosticsReporter {
         let (body, next) = payload(issues)
         do {
             let resp = try await api.sendStatus(body)
+            BoothAccount.received(resp["booth"])     // pincodes e.d. van de website, elke minuut bijgewerkt
             sentSeq = next
             lastSent = Date()
             lastIssues = issues
