@@ -8,6 +8,7 @@ struct QuickSettingsView: View {
     @EnvironmentObject var store: EventStore
     @EnvironmentObject var led: LEDController
     @EnvironmentObject var printer: PrintService
+    @ObservedObject private var wifi = WiFiInfo.shared
 
     var body: some View {
         Form {
@@ -33,6 +34,30 @@ struct QuickSettingsView: View {
                     Text("Nog geen event gekozen").foregroundStyle(.secondary)
                 }
                 NavigationLink("Event kiezen") { EventPickerView() }
+                if let t = store.prefetchText {
+                    Label(t, systemImage: "arrow.down.circle").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+
+            Section {
+                HStack {
+                    Label("Wifi", systemImage: wifi.ssid == nil ? "wifi.slash" : "wifi")
+                    Spacer()
+                    if let ssid = wifi.ssid {
+                        Text(ssid).bold()
+                    } else if wifi.needsPermission {
+                        Text("geen toegang tot locatie").foregroundStyle(.secondary)
+                    } else {
+                        Text(wifi.checked ? "niet verbonden" : "…").foregroundStyle(.secondary)
+                    }
+                }
+                if wifi.needsPermission {
+                    Button("Toegang geven (Instellingen › Photobooth › Locatie)") {
+                        if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
+                    }
+                }
+            } header: { Text("Netwerk") } footer: {
+                Text("Printer en iPad moeten op hetzelfde wifi-netwerk zitten.")
             }
 
             if !settings.isStation {
@@ -68,6 +93,6 @@ struct QuickSettingsView: View {
                 BoothButton { settings.adminOpen = false }
             }
         }
-        .onAppear { printer.requestLocalNetworkAccess() }
+        .onAppear { printer.requestLocalNetworkAccess(); wifi.refresh() }
     }
 }

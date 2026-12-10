@@ -487,7 +487,12 @@ struct EventPickerView: View {
                             Text(w).font(.caption.bold())
                                 .foregroundStyle((days(ev) ?? 99) <= 7 && (days(ev) ?? -1) >= 0 ? Color.green : .secondary)
                         }
-                        if store.current?.id == ev.id { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
+                        if store.current?.id == ev.id {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                        } else if store.isCached(ev.id) {
+                            Image(systemName: "arrow.down.circle.fill").foregroundStyle(.secondary)
+                                .accessibilityLabel("Staat op de iPad (ook offline te openen)")
+                        }
                     }
                 }
                 .disabled(store.syncing)
@@ -545,8 +550,17 @@ struct EventPickerView: View {
         do {
             events = try await api.events(all: showPast)
             error = events.isEmpty ? "Geen events gevonden op de website." : nil
+            if !showPast { store.saveEventList(events) }
         } catch {
-            self.error = error.localizedDescription
+            // Geen internet: de events die op deze iPad staan
+            let cached = store.cachedEventList()
+            if cached.isEmpty {
+                self.error = error.localizedDescription
+            } else {
+                events = cached
+                self.error = nil
+                info = "Geen internet: dit zijn de events die op deze iPad staan."
+            }
         }
     }
 }

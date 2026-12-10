@@ -102,6 +102,21 @@ jobs:
                   open(os.environ["GITHUB_ENV"], "a").write(f"TEAM_ID={team}\n")
               else: print("Team ID klopt.")
           elif code == 200: print("::warning::Bundle-ID " + bid + " is nog niet geregistreerd; Xcode probeert dat zelf.")
+          # Mogelijkheid 'Access WiFi Information' (wifi-naam tonen) aanzetten op de App ID, als dat nog niet zo is
+          if exact:
+              bid_id = exact[0]["id"]
+              c2, caps = get(f"/v1/bundleIds/{bid_id}/bundleIdCapabilities")
+              have = [x["attributes"]["capabilityType"] for x in (caps["data"] if c2 == 200 else [])]
+              if "ACCESS_WIFI_INFORMATION" in have: print("Wifi-informatie staat al aan op de App ID.")
+              else:
+                  body = json.dumps({"data": {"type": "bundleIdCapabilities", "attributes": {"capabilityType": "ACCESS_WIFI_INFORMATION"},
+                                              "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": bid_id}}}}}).encode()
+                  r = urllib.request.Request("https://api.appstoreconnect.apple.com/v1/bundleIdCapabilities", data=body, method="POST",
+                                             headers={"Authorization": "Bearer " + tok, "Content-Type": "application/json"})
+                  try:
+                      with urllib.request.urlopen(r) as f: print("Wifi-informatie aangezet op de App ID.")
+                  except urllib.error.HTTPError as e:
+                      print("::warning::Kon 'Access WiFi Information' niet aanzetten (" + str(e.code) + "): " + e.read().decode()[:300] + ". Zet het zelf aan op developer.apple.com > Identifiers > deze app.")
           EOF
 
       - name: Archief bouwen
@@ -126,6 +141,11 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             | tee archive.log | grep -E "error:|warning: .*deprecated|ARCHIVE (SUCCEEDED|FAILED)" || true
           if grep -q "ARCHIVE FAILED\|: error:" archive.log || [ ! -d "$RUNNER_TEMP/Photobooth.xcarchive" ]; then echo "::error::Archief bouwen mislukt, zie het logbestand"; exit 1; fi
+          # Rechten (entitlements) erin zetten met een tijdelijke ad-hoc-handtekening; bij het exporteren
+          # ondertekent Apple opnieuw en neemt deze rechten over (anders ontbreekt bijv. de wifi-naam)
+          APP=$(ls -d "$RUNNER_TEMP"/Photobooth.xcarchive/Products/Applications/*.app | head -1)
+          codesign --force --sign - --entitlements Photobooth/Photobooth.entitlements "$APP"
+          codesign -d --entitlements - "$APP" 2>/dev/null | grep -q "wifi-info" && echo "Rechten staan in de app." || echo "::warning::Rechten niet gevonden in de app"
 
       - name: Ondertekenen en .ipa maken
         run: |

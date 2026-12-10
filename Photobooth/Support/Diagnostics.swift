@@ -138,6 +138,7 @@ final class DiagnosticsReporter {
 
     private func payload(_ issues: [Issue]) -> ([String: Any], Int) {
         let dev = UIDevice.current
+        WiFiInfo.shared.refresh()          // voor de volgende keer (antwoord komt asynchroon)
         var p: [String: Any] = [
             "app": "ipad",
             "version": Self.version,
@@ -147,6 +148,7 @@ final class DiagnosticsReporter {
             "battery": dev.batteryLevel >= 0 ? Int(dev.batteryLevel * 100) : -1,
             "charging": dev.batteryState == .charging || dev.batteryState == .full,
             "storage_free": Self.freeSpace() ?? -1,
+            "wifi": WiFiInfo.shared.ssid ?? (WiFiInfo.shared.needsPermission ? "(geen toegang tot locatie)" : ""),
             "issues": issues.map { ["code": $0.code, "level": $0.level, "text": $0.text] },
         ]
         if let ev = store.current {

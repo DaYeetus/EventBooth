@@ -6,6 +6,23 @@
  */
 const os = require('os');
 const fs = require('fs');
+const { execFile } = require('child_process');
+
+/** Naam van het wifi-netwerk (best effort; leeg als het niet lukt of de computer via een kabel werkt) */
+function readWifi() {
+  const run = (cmd, args) => new Promise((resolve) => {
+    execFile(cmd, args, { timeout: 5000, windowsHide: true }, (err, out) => resolve(err ? '' : String(out || '')));
+  });
+  const clean = (s) => { s = (s || '').trim(); return s && !/redacted/i.test(s) ? s.slice(0, 64) : ''; };
+  if (process.platform === 'win32') {
+    return run('netsh', ['wlan', 'show', 'interfaces']).then((o) => clean((o.match(/^\s*SSID\s*:\s*(.+)$/m) || [])[1]));
+  }
+  if (process.platform === 'darwin') {
+    return run('/usr/sbin/ipconfig', ['getsummary', 'en0']).then((o) => clean((o.match(/^\s*SSID : (.+)$/m) || [])[1]))
+      .then((s) => s || run('/usr/sbin/networksetup', ['-getairportnetwork', 'en0']).then((o) => clean((o.match(/Network: (.+)$/m) || [])[1])));
+  }
+  return run('nmcli', ['-t', '-f', 'active,ssid', 'dev', 'wifi']).then((o) => clean((o.match(/^yes:(.+)$/m) || [])[1]));
+}
 
 class Diagnostics {
   /**
@@ -20,6 +37,15 @@ class Diagnostics {
     this.sendFull = false;
     this.timer = null;
     this.started = Date.now();
+  }
+
+  /** Wifi-naam, elke minuut op de achtergrond bijgewerkt */
+  wifiName() {
+    if (!this.wifiAt || Date.now() - this.wifiAt > 60000) {
+      this.wifiAt = Date.now();
+      readWifi().then((n) => { this.wifi = n; }).catch(() => {});
+    }
+    return this.wifi || '';
   }
 
   start() {
@@ -99,6 +125,7 @@ class Diagnostics {
       mode: s.camera.alwaysLive ? 'booth (altijd live)' : 'booth',
       battery: -1, charging: true,
       storage_free: this.freeSpace(),
+      wifi: this.wifiName(),
       issues,
       printers: [],
       uploads: { pending: this.uploads.pending().length, error: this.uploads.lastError || '', online: true },

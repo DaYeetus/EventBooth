@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Alleen om de naam van het wifi-netwerk te tonen (handig bij printerstoringen). Je locatie wordt niet gebruikt of bewaard.</string>
 	<!-- Foto's in de map Documenten zichtbaar maken in de Bestanden-app (back-up) -->
 	<key>UIFileSharingEnabled</key>
 	<true/>

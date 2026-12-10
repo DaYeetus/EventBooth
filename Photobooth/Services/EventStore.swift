@@ -48,6 +48,7 @@ final class EventStore: ObservableObject {
     }
 
     /// Haal het event op van de server, download gewijzigde bestanden en activeer het.
+    /// Geen internet? Dan de opgeslagen versie (als die er is), zodat je ook offline een event kunt kiezen.
     func sync(id: Int, settings: AppSettings) async {
         guard let api = APIClient(settings: settings) else {
             lastError = "Stel eerst het server-adres en de apparaatsleutel in."
@@ -56,35 +57,10 @@ final class EventStore: ObservableObject {
         syncing = true
         defer { syncing = false }
         do {
-            let data = try await api.eventData(id: id)
-            let cfg = try EventConfig.decode(data)
-            let dir = eventDir(id)
-            var versions = (try? JSONDecoder().decode([String: String].self, from: Data(contentsOf: dir.appendingPathComponent("versions.json")))) ?? [:]
-
-            // Bestanden ophalen. Lukt er één niet, dan toch de rest en de instellingen bewaren
-            // (anders blijven aangepaste instellingen hangen op de oude versie).
-            var failed: [String] = []
-            defer { assetsIncomplete = !failed.isEmpty }
-            for asset in cfg.assets {
-                let dest = assetURL(asset, in: dir)
-                if versions[String(asset.id)] == asset.version, fm.fileExists(atPath: dest.path) { continue }
-                do {
-                    try await api.download(asset.url, to: dest)
-                    versions[String(asset.id)] = asset.version
-                } catch {
-                    failed.append("\(asset.kind) \(asset.id): \(error.localizedDescription)")
-                }
-            }
-            // Bestanden opruimen die niet meer bij het event horen
-            let keep = Set(cfg.assets.map { assetURL($0, in: dir).lastPathComponent })
-            for f in (try? fm.contentsOfDirectory(atPath: dir.appendingPathComponent("assets").path)) ?? [] where !keep.contains(f) {
-                try? fm.removeItem(at: dir.appendingPathComponent("assets").appendingPathComponent(f))
-            }
-            try JSONEncoder().encode(versions).write(to: dir.appendingPathComponent("versions.json"))
-            try data.write(to: dir.appendingPathComponent("config.json"), options: .atomic)
-
+            let (cfg, failed) = try await download(id: id, api: api)
             settings.selectedEventId = id
             activate(cfg)
+            assetsIncomplete = !failed.isEmpty
             lastSync = Date()
             if failed.isEmpty {
                 lastError = nil
@@ -93,9 +69,132 @@ final class EventStore: ObservableObject {
                 PrintLog.shared.add("sync", "Bestanden niet opgehaald: " + failed.joined(separator: "; "))
             }
         } catch {
-            lastError = "Synchroniseren mislukt: \(error.localizedDescription)"
-            PrintLog.shared.add("sync", lastError ?? "")
+            if current?.id != id, isCached(id), loadCached(id: id) {
+                settings.selectedEventId = id
+                lastError = "Geen verbinding met de website: de op deze iPad opgeslagen versie wordt gebruikt."
+                PrintLog.shared.add("sync", "offline: opgeslagen versie van event \(id) geopend")
+            } else {
+                lastError = "Synchroniseren mislukt: \(error.localizedDescription)"
+                PrintLog.shared.add("sync", lastError ?? "")
+            }
         }
+    }
+
+    /// Event + gewijzigde bestanden naar de iPad halen (zonder het te activeren)
+    private func download(id: Int, api: APIClient) async throws -> (EventConfig, [String]) {
+        let data = try await api.eventData(id: id)
+        let cfg = try EventConfig.decode(data)
+        let dir = eventDir(id)
+        var versions = (try? JSONDecoder().decode([String: String].self, from: Data(contentsOf: dir.appendingPathComponent("versions.json")))) ?? [:]
+
+        // Bestanden ophalen. Lukt er één niet, dan toch de rest en de instellingen bewaren
+        // (anders blijven aangepaste instellingen hangen op de oude versie).
+        var failed: [String] = []
+        for asset in cfg.assets {
+            let dest = assetURL(asset, in: dir)
+            if versions[String(asset.id)] == asset.version, fm.fileExists(atPath: dest.path) { continue }
+            do {
+                try await api.download(asset.url, to: dest)
+                versions[String(asset.id)] = asset.version
+            } catch {
+                failed.append("\(asset.kind) \(asset.id): \(error.localizedDescription)")
+            }
+        }
+        // Bestanden opruimen die niet meer bij het event horen
+        let keep = Set(cfg.assets.map { assetURL($0, in: dir).lastPathComponent })
+        for f in (try? fm.contentsOfDirectory(atPath: dir.appendingPathComponent("assets").path)) ?? [] where !keep.contains(f) {
+            try? fm.removeItem(at: dir.appendingPathComponent("assets").appendingPathComponent(f))
+        }
+        try JSONEncoder().encode(versions).write(to: dir.appendingPathComponent("versions.json"))
+        try data.write(to: dir.appendingPathComponent("config.json"), options: .atomic)
+        return (cfg, failed)
+    }
+
+    // MARK: Offline klaarzetten
+
+    /// Staat dit event (instellingen + bestanden) op de iPad?
+    func isCached(_ id: Int) -> Bool {
+        fm.fileExists(atPath: root.appendingPathComponent(String(id)).appendingPathComponent("config.json").path)
+    }
+
+    @Published private(set) var prefetchText: String?
+    private var prefetchTask: Task<Void, Never>?
+    private static let day: DateFormatter = {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+
+    /// Elk half uur (en kort na het opstarten): events van de komende week alvast downloaden en
+    /// events die al meer dan een week voorbij zijn van de iPad halen.
+    func startPrefetch(settings: AppSettings) {
+        prefetchTask?.cancel()
+        prefetchTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 20_000_000_000)
+            while !Task.isCancelled {
+                await self?.prefetch(settings: settings)
+                try? await Task.sleep(nanoseconds: 30 * 60 * 1_000_000_000)
+            }
+        }
+    }
+
+    func prefetch(settings: AppSettings) async {
+        guard !settings.isDemo, let api = APIClient(settings: settings) else { return }
+        let today = Calendar.current.startOfDay(for: Date())
+        let weekAhead = Calendar.current.date(byAdding: .day, value: 7, to: today)!
+        let weekAgo = Calendar.current.date(byAdding: .day, value: -7, to: today)!
+        func d(_ s: String?) -> Date? { s.flatMap { Self.day.date(from: $0) } }
+
+        // 1. Opruimen: een week na de (laatste) eventdag weg (nooit het gekozen event)
+        var removed = 0
+        for name in (try? fm.contentsOfDirectory(atPath: root.path)) ?? [] {
+            guard let id = Int(name), id != current?.id, id != settings.selectedEventId else { continue }
+            let url = root.appendingPathComponent(name).appendingPathComponent("config.json")
+            guard let data = try? Data(contentsOf: url), let cfg = try? EventConfig.decode(data),
+                  let last = d(cfg.eventEndDate) ?? d(cfg.eventDate), last < weekAgo else { continue }
+            try? fm.removeItem(at: root.appendingPathComponent(name))
+            removed += 1
+        }
+
+        // 2. De komende week (en wat nu bezig is) downloaden
+        guard let list = try? await api.events() else {
+            if removed > 0 { PrintLog.shared.add("offline", "\(removed) oud(e) event(s) van de iPad gehaald") }
+            return
+        }
+        saveEventList(list)
+        let upcoming = list.filter { e in
+            guard (e.boothType ?? "ipad") != "dslr", let start = d(e.eventDate) else { return false }
+            let end = d(e.eventEndDate) ?? start
+            return start <= weekAhead && end >= today
+        }
+        var ok = 0, fail = 0
+        for e in upcoming where e.id != current?.id {
+            if Task.isCancelled || isBusy() { break }
+            do {
+                let (_, failed) = try await download(id: e.id, api: api)
+                if failed.isEmpty { ok += 1 } else { fail += 1 }
+            } catch {
+                fail += 1
+            }
+        }
+        prefetchText = "\(ok + (upcoming.contains { $0.id == current?.id } ? 1 : 0)) event(s) van de komende week offline beschikbaar" + (fail > 0 ? ", \(fail) nog niet compleet" : "")
+        PrintLog.shared.add("offline", "komende week: \(ok) klaargezet" + (fail > 0 ? ", \(fail) niet compleet" : "") + (removed > 0 ? "; \(removed) oud(e) event(s) verwijderd" : ""))
+    }
+
+    /// Lijst met events bewaren, zodat je ook zonder internet een event kunt kiezen
+    func saveEventList(_ list: [EventSummary]) {
+        if let data = try? JSONEncoder().encode(list) {
+            try? data.write(to: root.appendingPathComponent("events.json"), options: .atomic)
+        }
+    }
+
+    /// Opgeslagen lijst, alleen de events die ook echt op de iPad staan
+    func cachedEventList() -> [EventSummary] {
+        guard let data = try? Data(contentsOf: root.appendingPathComponent("events.json")),
+              let list = try? JSONDecoder().decode([EventSummary].self, from: data) else { return [] }
+        return list.filter { isCached($0.id) }
     }
 
     // MARK: Demo

@@ -138,6 +138,8 @@ struct RootView: View {
         // Wijzigingen op de website (LED-ring, layout, startscherm) meteen overnemen
         store.isBusy = { [weak booth] in booth?.isBusy ?? false }
         store.startAutoRefresh(settings: settings)
+        store.startPrefetch(settings: settings)
+        WiFiInfo.shared.refresh()                 // wifi-naam (vraagt eenmalig om locatietoegang)   // komende week alvast downloaden, oude events opruimen
         devLog.start(settings: settings)
         uploads.startCleanup()                  // foto's 1 dag na het event van de iPad (als alles online staat)        // printlog online zetten (ontwikkelaarspagina)
         // Diagnose op afstand (website › Apparaten › Diagnose)
