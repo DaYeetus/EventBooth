@@ -201,6 +201,17 @@ final class DiagnosticsReporter {
                 sendFull = true
                 lastSent = .distantPast    // meteen opnieuw, nu met het hele logboek
             }
+            if let cmd = resp["command"] as? String, cmd == "sync" {
+                // Synchronisatie op afstand (website › Apparaten): event opnieuw ophalen, komende week klaarzetten
+                PrintLog.shared.add("sync", "synchronisatie op afstand gevraagd via de website")
+                let id = store.current?.id ?? settings.selectedEventId
+                Task { @MainActor in
+                    var waited = 0
+                    while store.isBusy() && waited < 600 { try? await Task.sleep(nanoseconds: 5_000_000_000); waited += 5 }
+                    if let id { await store.sync(id: id, settings: settings) }
+                    await store.prefetch(settings: settings)
+                }
+            }
         } catch {
             // Geen verbinding: volgende keer opnieuw (de regels blijven bewaard)
             lastSent = Date()

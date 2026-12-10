@@ -159,6 +159,10 @@ class Diagnostics {
       this.lastKey = key;
       if (p.log_full) this.sendFull = false;
       if (r && r.command === 'full_log') { this.sendFull = true; this.lastSent = 0; this.lastKey = ''; }
+      if (r && r.command === 'sync' && this.sync && this.sync.current && this.sync.current.config) {
+        // Synchronisatie op afstand (website › Apparaten)
+        this.sync.sync(this.sync.current.config.id).catch(() => {});
+      }
     } catch (e) {
       this.lastSent = Date.now();   // later opnieuw; regels blijven bewaard
     }
