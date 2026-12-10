@@ -184,6 +184,11 @@ enum BoothAccount {
         if let pin = b["admin_pin"] as? String {
             DispatchQueue.main.async { NotificationCenter.default.post(name: .pbBoothPin, object: pin) }
         }
+        // Ontwikkelaarspin: alleen in te stellen via het ontwikkelaarsaccount op de website (alleen de hash komt hier)
+        if let dp = b["dev_pin"] as? [String: Any], let data = try? JSONSerialization.data(withJSONObject: dp),
+           let s = String(data: data, encoding: .utf8) {
+            Keychain.set(s, for: "devPinRemote")
+        }
         if let strip = b["led_strip"], let data = try? JSONSerialization.data(withJSONObject: strip),
            (try? JSONDecoder().decode(LEDStrip.self, from: data)) != nil,
            data != UserDefaults.standard.data(forKey: "boothLedStrip") {

@@ -16,17 +16,12 @@ struct DevGateView: View {
             DevMenuView()
         } else {
             Form {
-                if settings.devPin.isEmpty {
+                if !DevPin.isSet {
                     Section {
-                        SecureField("Nieuwe ontwikkelaarspin (6–12 cijfers)", text: $pin).keyboardType(.numberPad)
-                        SecureField("Herhaal pin", text: $pin2).keyboardType(.numberPad)
-                        Button("Pin instellen") {
-                            guard (6...12).contains(pin.count), pin.allSatisfy(\.isNumber) else { message = "Gebruik 6 tot 12 cijfers."; return }
-                            guard pin == pin2 else { message = "De pincodes zijn niet gelijk."; return }
-                            settings.devPin = pin
-                            unlocked = true
-                        }
-                    } footer: { Text("Deze pin staat los van de gewone beheerpin.") }
+                        Text("De ontwikkelaarspin is nog niet ingesteld of nog niet ontvangen.")
+                    } footer: {
+                        Text("Stel hem in op de website met het ontwikkelaarsaccount (Ontwikkelaar). De iPad krijgt hem bij de volgende verbinding met de website.")
+                    }
                 } else {
                     Section {
                         SecureField("Ontwikkelaarspin", text: $pin).keyboardType(.numberPad)
@@ -42,7 +37,7 @@ struct DevGateView: View {
 
     private func tryUnlock() {
         if let l = lockedUntil, l > Date() { return }
-        if pin == settings.devPin {
+        if DevPin.verify(pin) {
             unlocked = true
             return
         }
@@ -128,14 +123,6 @@ struct DevMenuView: View {
                 }
             }
 
-            Section("Ontwikkelaarspin") {
-                SecureField("Nieuwe pin (6–12 cijfers)", text: $newPin).keyboardType(.numberPad)
-                Button("Pin wijzigen") {
-                    guard (6...12).contains(newPin.count), newPin.allSatisfy(\.isNumber) else { status = "Pin: 6 tot 12 cijfers."; return }
-                    settings.devPin = newPin
-                    newPin = ""
-                    status = "Ontwikkelaarspin gewijzigd."
-                }
             }
         }
         .navigationTitle("Ontwikkelaar")
