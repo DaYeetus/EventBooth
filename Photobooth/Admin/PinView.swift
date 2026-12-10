@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Pincode-scherm voor het beheer
 @MainActor
@@ -8,6 +9,7 @@ struct PinView: View {
     let completion: (Bool) -> Void
     @State private var entered = ""
     @State private var wrong = false
+    @State private var shake: CGFloat = 0
 
     private let keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "⌫"]
 
@@ -21,12 +23,18 @@ struct PinView: View {
             HStack(spacing: 16) {
                 ForEach(0..<max(pin.count, 4), id: \.self) { i in
                     Circle()
-                        .fill(i < entered.count ? Color.primary : Color.secondary.opacity(0.25))
+                        .fill(wrong ? Color.red : (i < entered.count ? Color.primary : Color.secondary.opacity(0.25)))
                         .frame(width: 18, height: 18)
                 }
             }
-            .offset(x: wrong ? -10 : 0)
-            .animation(.default.repeatCount(3, autoreverses: true).speed(4), value: wrong)
+            .offset(x: shake)
+            .animation(.easeOut(duration: 0.15), value: wrong)
+            if wrong {
+                Text("Onjuiste pincode").font(.headline).foregroundStyle(.red)
+                    .transition(.opacity)
+            } else {
+                Text(" ").font(.headline)
+            }
 
             LazyVGrid(columns: Array(repeating: GridItem(.fixed(96), spacing: 18), count: 3), spacing: 18) {
                 ForEach(keys, id: \.self) { k in
@@ -45,14 +53,39 @@ struct PinView: View {
                     }
                 }
             }
-            Button("Annuleren") { completion(false) }
+            Button {
+                completion(false)
+            } label: {
+                Label("Sluiten", systemImage: "xmark")
+                    .font(.headline)
+                    .frame(minWidth: 180)
+                    .padding(.vertical, 6)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
         }
         .padding(40)
         .presentationDetents([.large])
+        // Alleen sluiten via de knop: per ongeluk naast de toetsen tikken of vegen sluit hem niet meer
+        .interactiveDismissDisabled()
+    }
+
+    /// Snel schudden en rood knipperen; daarna weer normaal
+    private func wrongFeedback() {
+        UINotificationFeedbackGenerator().notificationOccurred(.error)
+        let steps: [CGFloat] = [-14, 14, -10, 10, -5, 0]
+        Task { @MainActor in
+            for x in steps {
+                withAnimation(.linear(duration: 0.045)) { shake = x }
+                try? await Task.sleep(nanoseconds: 45_000_000)
+            }
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            if entered.isEmpty { withAnimation { wrong = false } }
+        }
     }
 
     private func tap(_ k: String) {
-        wrong = false
+        withAnimation { wrong = false }
         if k == "⌫" {
             if !entered.isEmpty { entered.removeLast() }
             return
@@ -62,8 +95,9 @@ struct PinView: View {
             if entered == pin {
                 completion(true)
             } else {
-                wrong = true
                 entered = ""
+                wrong = true
+                wrongFeedback()
             }
         }
     }
