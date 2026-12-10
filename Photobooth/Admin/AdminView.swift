@@ -602,10 +602,14 @@ struct BoothButton: View {
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Label("Naar photobooth", systemImage: "camera.fill")
-                .labelStyle(.titleAndIcon)
-                .font(.headline)
-                .padding(.horizontal, 6)
+            // Geen Label: in de bovenbalk maakt iOS 26+ daar alleen een icoontje van. Zo blijft de tekst staan.
+            HStack(spacing: 8) {
+                Image(systemName: "camera.fill")
+                Text("Naar photobooth")
+            }
+            .font(.headline)
+            .padding(.horizontal, 6)
+            .fixedSize()
         }
         .buttonStyle(.borderedProminent)
         .controlSize(.large)
