@@ -122,8 +122,6 @@ struct DevMenuView: View {
                     Text("Geen crash geregistreerd.").foregroundStyle(.secondary)
                 }
             }
-
-            }
         }
         .navigationTitle("Ontwikkelaar")
         .onAppear(perform: refresh)
