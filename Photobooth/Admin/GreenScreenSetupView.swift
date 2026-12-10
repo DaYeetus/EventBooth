@@ -98,7 +98,19 @@ struct GreenScreenSetupView: View {
     }
     private var keySwatch: Color { Color(red: Double(usedKey.x), green: Double(usedKey.y), blue: Double(usedKey.z)) }
     private var backgrounds: [AssetInfo] { store.current?.greenScreenBackgrounds ?? [] }
-    private var bgImage: UIImage? { backgrounds.indices.contains(bgIndex) ? store.image(asset: backgrounds[bgIndex].id) : nil }
+    @State private var bgCache: (Int, UIImage)?
+    private var bgImage: UIImage? {
+        guard backgrounds.indices.contains(bgIndex) else { return nil }
+        let id = backgrounds[bgIndex].id
+        if let c = bgCache, c.0 == id { return c.1 }
+        return store.image(asset: id)
+    }
+    private func refreshBackground() {
+        if backgrounds.indices.contains(bgIndex), let img = store.image(asset: backgrounds[bgIndex].id) {
+            bgCache = (backgrounds[bgIndex].id, img)
+        } else { bgCache = nil }
+        sink?.update(settings: gs, background: bgCache?.1)
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
@@ -109,6 +121,7 @@ struct GreenScreenSetupView: View {
         .onAppear {
             if !loaded, let g = store.current?.settings.greenscreen { gs = g; loaded = true }
             camera.apply(settings.camera)
+            if backgrounds.indices.contains(bgIndex), let img = store.image(asset: backgrounds[bgIndex].id) { bgCache = (backgrounds[bgIndex].id, img) }
             startStream()
             if flashOn, let ev = store.current { led.flashOn(ev.settings.led) }
         }
@@ -121,7 +134,12 @@ struct GreenScreenSetupView: View {
             sink?.update(settings: new, background: bgImage)
             scheduleSave(new)
         }
-        .onChange(of: bgIndex) { _, _ in sink?.update(settings: gs, background: bgImage) }
+        .onChange(of: bgIndex) { _, _ in refreshBackground() }
+        .onChange(of: store.current?.version) { _, _ in
+            // Event opnieuw opgehaald (bijv. na opslaan): achtergrond bijwerken en de camera zeker aan dit scherm houden
+            refreshBackground()
+            if let sink { camera.startStream(to: sink) }
+        }
         .onChange(of: flashOn) { _, on in
             guard let ev = store.current else { return }
             if on { led.flashOn(ev.settings.led) } else { led.startIdle(ev.settings.led) }
@@ -143,9 +161,9 @@ struct GreenScreenSetupView: View {
                 CameraPreview(camera: camera, active: true, fill: false).opacity(0.01)
                 Color.black
                 cameraImage
-                // Bij het aanwijzen klein het resultaat erbij
-                if !showResult, let keyed {
-                    Image(decorative: keyed, scale: 1)
+                // Klein het andere beeld erbij (bij aanwijzen het resultaat, bij resultaat het ruwe beeld)
+                if let small = showResult ? raw : keyed {
+                    Image(decorative: small, scale: 1)
                         .resizable().scaledToFit()
                         .scaleEffect(x: mirrored ? -1 : 1, y: 1)
                         .frame(width: 220)
@@ -157,8 +175,12 @@ struct GreenScreenSetupView: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: 12))
 
-            Text(showResult ? "Zo komen de foto's eruit te zien." : "Tik in het beeld op het groene doek om precies die kleur groen te kiezen.")
+            Text(showResult ? "Zo komen de foto's eruit te zien. Tik op het groen dat nog zichtbaar is om die kleur te kiezen." : "Tik in het beeld op het groene doek om precies die kleur groen te kiezen.")
                 .font(.footnote).foregroundStyle(.secondary)
+            if !backgrounds.isEmpty && bgImage == nil {
+                Text("De achtergrond is nog niet op deze iPad gedownload. Synchroniseer het event, tot die tijd zie je een ruitjespatroon.")
+                    .font(.footnote).foregroundStyle(.orange)
+            }
             Toggle("Flits aan tijdens afstellen", isOn: $flashOn)
                 .disabled(store.current == nil)
         }
@@ -186,7 +208,9 @@ struct GreenScreenSetupView: View {
                 }
                 .contentShape(Rectangle())
                 .gesture(SpatialTapGesture().onEnded { v in
-                    if !showResult { pick(at: v.location, fit: fit) }
+                    pick(at: v.location, fit: fit)
+                    // Meteen het resultaat groot laten zien (met de achtergrond erin)
+                    if picked != nil { withAnimation { showResult = true } }
                 })
             }
         } else {
