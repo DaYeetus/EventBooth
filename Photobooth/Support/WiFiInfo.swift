@@ -33,12 +33,19 @@ final class WiFiInfo: NSObject, ObservableObject, CLLocationManagerDelegate {
         default:
             needsPermission = false
         }
-        NEHotspotNetwork.fetchCurrent { [weak self] net in
-            Task { @MainActor in
-                self?.ssid = net?.ssid
-                self?.checked = true
+        Self.fetchSSID { [weak self] name in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    self?.ssid = name
+                    self?.checked = true
+                }
             }
         }
+    }
+
+    /// Buiten de MainActor: iOS roept de terug-functie op een willekeurige thread aan
+    nonisolated private static func fetchSSID(_ done: @escaping @Sendable (String?) -> Void) {
+        NEHotspotNetwork.fetchCurrent { net in done(net?.ssid) }
     }
 
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {

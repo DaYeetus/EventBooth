@@ -317,14 +317,20 @@ final class PrintService: NSObject, ObservableObject {
     /// Laat de beheerder een printer kiezen (systeemvenster met AirPrint-printers op het netwerk).
     func pickPrinter(_ profile: PrinterProfile, from view: UIView, rect: CGRect) {
         let picker = UIPrinterPickerController(initiallySelectedPrinter: printer(profile))
-        picker.present(from: rect, in: view, animated: true) { controller, selected, _ in
-            guard selected, let p = controller.selectedPrinter else { return }
-            self.setAll(url: p.url.absoluteString, name: p.displayName)
-            self.cache[p.url.absoluteString] = p      // het gekozen (al gevonden) object hergebruiken
-            self.targets[p.url.absoluteString] = nil
-            UserDefaults.standard.removeObject(forKey: "ippPinned_" + p.url.absoluteString)
-            Task { await self.warmUp() }
-        }
+        // iOS 27 roept deze terug-functie niet altijd op de hoofdthread aan: via een helper buiten de
+        // MainActor (anders crasht de app bij het kiezen van een printer), en dan pas naar de hoofdthread.
+        picker.present(from: rect, in: view, animated: true, completionHandler: PrintCallbacks.pickerHandler { box in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let p = box?.printer else { return }
+                    self.setAll(url: p.url.absoluteString, name: p.displayName)
+                    self.cache[p.url.absoluteString] = p      // het gekozen (al gevonden) object hergebruiken
+                    self.targets[p.url.absoluteString] = nil
+                    UserDefaults.standard.removeObject(forKey: "ippPinned_" + p.url.absoluteString)
+                    Task { await self.warmUp() }
+                }
+            }
+        })
     }
 
     /// Gedeelde printer van de DSLR-app kiezen (zonder het AirPrint-venster van iOS)
@@ -579,6 +585,19 @@ enum PrintCallbacks {
         return { _, completed, error in
             guard once.fire() else { return }
             done(completed && error == nil, error?.localizedDescription)
+        }
+    }
+
+    final class PrinterBox: @unchecked Sendable {
+        let printer: UIPrinter
+        init(_ p: UIPrinter) { printer = p }
+    }
+
+    nonisolated static func pickerHandler(_ done: @escaping @Sendable (PrinterBox?) -> Void) -> UIPrinterPickerController.CompletionHandler {
+        let once = Once()
+        return { controller, selected, _ in
+            guard once.fire() else { return }
+            done(selected ? controller.selectedPrinter.map(PrinterBox.init) : nil)
         }
     }
 
