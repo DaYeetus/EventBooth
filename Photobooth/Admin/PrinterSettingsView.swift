@@ -45,11 +45,6 @@ struct PrinterControls: View {
     private var profile: PrinterProfile { store.current?.layout.printerProfile ?? .strip }
 
     var body: some View {
-        HStack {
-            Label("Printer", systemImage: "printer")
-            Spacer()
-            Text(printer.printerName(profile) ?? "Niet ingesteld").foregroundStyle(.secondary)
-        }
         if let h = printer.health[profile] {
             HStack(alignment: .top) {
                 Label("Status", systemImage: h.problems.contains { $0.level == "error" } ? "exclamationmark.triangle.fill" : "checkmark.circle")
@@ -58,6 +53,11 @@ struct PrinterControls: View {
                 Text(h.summary).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
             }
             .font(compact ? .footnote : .body)
+        }
+        HStack {
+            Label("Printer", systemImage: "printer")
+            Spacer()
+            Text(printer.printerName(profile) ?? "Niet ingesteld").foregroundStyle(.secondary)
         }
             .sheet(isPresented: $shared) {
                 SharedPrinterPicker(profile: profile) { p in
