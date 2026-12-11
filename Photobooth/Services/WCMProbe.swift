@@ -105,23 +105,30 @@ enum WCMProbe {
         }
         if !found.isEmpty { log.add("wcm", "gevonden adressen:\n" + found.sorted().joined(separator: "\n")) }
 
-        // Gevonden + gangbare adressen proberen (alleen lezen; niets met verwijderen/herstarten e.d.)
-        let common = ["/api/printer", "/api/printers", "/api/status", "/api/printer/status", "/api/printers/status",
-                      "/api/Printer", "/api/Printers", "/api/PrinterStatus", "/api/system", "/api/info", "/api/media"]
-        let risky = ["delete", "remove", "reset", "reboot", "restart", "shutdown", "cancel", "clear", "update", "upgrade",
-                     "set", "save", "post", "put", "factory", "format", "login", "logout", "upload", "clean", "print"]
-        var tried = Set<String>()
-        for raw in found.sorted() + common {
-            var p = raw.hasPrefix("/") ? raw : "/" + raw
-            if p.contains("{") || p.contains("$") { continue }
-            if let q = p.firstIndex(of: "?") { p = String(p[..<q]) }
-            let low = p.lowercased()
-            if risky.contains(where: { low.contains($0) }) && !common.contains(p) { continue }
-            guard tried.insert(p).inserted, tried.count <= 25 else { continue }
+        // Stukjes code rond de interessante plekken (SignalR-hub, printerstatus, tellers)
+        if let main = scripts.first(where: { $0.contains("main") }) {
+            let path = main.hasPrefix("/") ? main : "/" + main
+            if let (_, js) = await get(host: host, path: path, timeout: 15) {
+                let s = text(js, max: 4_000_000)
+                let keys = ["withUrl(", ".on(\"", "invoke(\"", "stream(\"", "baseUrl", "apiUrl", "/api/", "/hub",
+                            "printerStatus", "lifeCounter", "emaining", "ibbon", "ediaCount", "rintQueueStatus", "GetPrinters", "PrinterInfo"]
+                for k in keys {
+                    var from = s.startIndex
+                    var n = 0
+                    while n < 6, let r = s.range(of: k, range: from..<s.endIndex) {
+                        let a = s.index(r.lowerBound, offsetBy: -160, limitedBy: s.startIndex) ?? s.startIndex
+                        let b = s.index(r.upperBound, offsetBy: 220, limitedBy: s.endIndex) ?? s.endIndex
+                        log.add("wcm", "[\(k)] …" + String(s[a..<b]).replacingOccurrences(of: "\n", with: " ") + "…")
+                        from = r.upperBound
+                        n += 1
+                    }
+                }
+            }
+        }
+        // Echte API-adressen die we al kennen (alleen lezen)
+        for p in ["/api/Metrics/GetPrintReport"] {
             if let (c, b) = await get(host: host, path: p) {
-                log.add("wcm", "GET \(p) → HTTP \(c): " + text(b, max: 1500).replacingOccurrences(of: "\n", with: " "))
-            } else {
-                log.add("wcm", "GET \(p) → geen antwoord")
+                log.add("wcm", "GET \(p) → HTTP \(c): " + text(b, max: 3000).replacingOccurrences(of: "\n", with: " "))
             }
         }
     }
