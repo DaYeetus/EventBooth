@@ -83,22 +83,27 @@ struct PrinterHealth: Equatable {
                 add("printer_other", warn ? "warning" : "error", "Printer meldt: \(t)")
             }
         }
-        // Status van de WCM+ (DNP): bij een melding (severity ≠ 0) op trefwoord indelen
-        if wcmSeverity != 0 || wcmCode == 16 || wcmCode == 17 {
-            let t = wcmText.lowercased()
-            if t.contains("paper") || t.contains("media end") || t.contains("no media") || t.contains("papier") {
-                add("printer_paper_out", "error", t.contains("jam") ? "Papierstoring in de printer" : "Printpapier op of papierstoring")
-            } else if t.contains("ribbon") || t.contains("lint") || t.contains("ink") {
-                add("printer_ribbon_out", "error", "Lint (ribbon): \(wcmText)")
-            } else if t.contains("cover") || t.contains("door") || t.contains("open") || t.contains("klep") {
-                add("printer_door", "error", "Klep van de printer staat open")
-            } else if t.contains("jam") {
-                add("printer_jam", "error", "Papierstoring in de printer")
-            } else if t.contains("offline") || t.contains("disconnect") || t.contains("not connected") || wcmCode == 16 || wcmCode == 17 {
-                add("printer_disconnected", "error", "Printer niet aangesloten of uit (\(wcmText))")
-            } else {
-                add("printer_other", "error", "Printer meldt: \(wcmText)")
+        // Status van de WCM+ (DNP): op code, precies één melding. Als die er is, geldt alleen die.
+        if let c = wcmCode {
+            switch c {
+            case 1, 17: break                                                   // klaar / bezig met printen
+            case 4: add("printer_paper_out", "error", "Printpapier op")
+            case 8: add("printer_jam", "error", "Papierfout (rol verkeerd geplaatst of storing)")
+            case 9: add("printer_jam", "error", "Papierstoring in de printer")
+            case 5, 20: add("printer_ribbon_out", "error", "Lint (ribbon) op")
+            case 7: add("printer_ribbon_out", "error", "Lint (ribbon) storing")
+            case 6: add("printer_door", "error", "Klep van de printer staat open")
+            case 19: add("printer_door", "error", "Papierlade van de printer staat open")
+            case 10: add("printer_other", "error", "Snijafvalbakje vol of niet geplaatst")
+            case 16: add("printer_disconnected", "error", "Printer uit of niet aangesloten op de printserver")
+            case 18: add("printer_other", "error", "Verkeerde rol of lint geplaatst")
+            case 13: add("printer_other", "error", "Systeemfout in de printer")
+            default: if wcmSeverity != 0 { add("printer_other", "error", "Printer meldt: \(wcmText)") }
             }
+            if let n = mediaRemaining, n <= 20, out.isEmpty {
+                add("printer_paper_low", "warning", "Nog \(n) prints op de rol")
+            }
+            return out
         }
         // DNP geeft soms alleen een tekst (bijv. "Paper End", "Ribbon End", "Paper Jam", "Cover Open")
         let m = (message + " " + alerts.joined(separator: " ")).lowercased()
@@ -119,7 +124,7 @@ struct PrinterHealth: Equatable {
     var summary: String {
         let p = problems
         if !p.isEmpty { return p.map(\.text).joined(separator: " · ") }
-        var s = !wcmText.isEmpty ? wcmText : (state == 4 ? "Bezig met printen" : (state == 5 ? "Gestopt" : "Klaar"))
+        var s = wcmCode == 17 || state == 4 ? "Bezig met printen" : (state == 5 && wcmCode == nil ? "Gestopt" : "Klaar")
         if let n = remaining { s += " · nog \(n) prints op de rol" }
         return s
     }

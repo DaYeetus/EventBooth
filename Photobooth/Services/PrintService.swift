@@ -12,8 +12,6 @@ final class PrintService: NSObject, ObservableObject {
     /// Status van de printer per profiel (storingen, resterende prints), elke minuut opgehaald bij de printserver
     @Published private(set) var health: [PrinterProfile: PrinterHealth] = [:]
     private var lastStatusDump: [String: String] = [:]
-    private var lastWcmDump: [String: String] = [:]
-    private var fullDumpDone: Set<String> = []
 
     /// Hoe lang geleden de printer voor dit profiel nog antwoordde (nil = nog nooit)
     func contactAge(_ profile: PrinterProfile) -> TimeInterval? {
@@ -91,16 +89,6 @@ final class PrintService: NSObject, ObservableObject {
         for profile in uniqueProfiles {
             guard let p = printer(profile), let t = await directTarget(p) else { continue }
             let key = p.url.absoluteString
-            // Eén keer per app-start alles wat de printserver weet in het logboek (om te zien wat de WCM+ doorgeeft)
-            if !fullDumpDone.contains(key), let all = await ipp({ await PrinterStatusProbe.fetch(t, all: true, timeout: 10) }) {
-                fullDumpDone.insert(key)
-                // De WCM+ geeft geen printerstatus via CUPS: ook de eigen webinterface verkennen
-                if case let .hostPort(h, _) = t.endpoint, case let .ipv4(ip) = h {
-                    await WCMProbe.explore(host: "\(ip)")
-                }
-                let text = all.keys.sorted().map { "\($0)=\(all[$0]!.joined(separator: "|").prefix(300))" }.joined(separator: "\n  ")
-                PrintLog.shared.add("status", "ALLE printergegevens (\(all.count)):\n  \(text)")
-            }
             guard let a = await ipp({ await PrinterStatusProbe.fetch(t) }) else {
                 PrintLog.shared.add("status", "printerstatus opvragen mislukt")
                 continue
@@ -111,15 +99,14 @@ final class PrintService: NSObject, ObservableObject {
             if case let .hostPort(hh, _) = t.endpoint, case let .ipv4(ip) = hh,
                let list = await WCMHub.printers(host: "\(ip)"), let first = list.first {
                 h.merge(wcm: first)
-                let dumpW = "wcm: code=\(h.wcmCode.map(String.init) ?? "-") '\(h.wcmText)' severity=\(h.wcmSeverity) media=\(h.media) rest=\(h.mediaRemaining.map(String.init) ?? "-") teller=\(h.lifeCounter.map(String.init) ?? "-")"
-                if lastWcmDump[key] != dumpW { lastWcmDump[key] = dumpW; PrintLog.shared.add("status", dumpW) }
             }
-            // Alleen in het logboek als er iets veranderd is (anders wordt het te lang)
-            let dump = PrinterStatusProbe.wanted.compactMap { k in a[k].map { "\(k)=\($0.joined(separator: "|"))" } }
-                .filter { !$0.hasPrefix("printer-up-time") }.joined(separator: "; ")
-            if lastStatusDump[key] != dump {
-                lastStatusDump[key] = dump
-                PrintLog.shared.add("status", dump + " → " + h.summary)
+            // Eén regel in het logboek, alleen als er iets veranderd is
+            var line = h.summary
+            if let c = h.wcmCode { line += " (WCM-code \(c)\(h.media.isEmpty ? "" : ", \(h.media.trimmingCharacters(in: .whitespaces))")\(h.lifeCounter.map { ", teller \($0)" } ?? ""))" }
+            else { line += " (printserver: state \(h.state), \(h.reasons.joined(separator: ",")))" }
+            if lastStatusDump[key] != line {
+                lastStatusDump[key] = line
+                PrintLog.shared.add("status", line)
             }
             // Alle profielen die deze printer gebruiken krijgen dezelfde status
             for prof in PrinterProfile.allCases where printerURL(prof) == printerURL(profile) { health[prof] = h }
