@@ -174,7 +174,8 @@ struct ServerFormatsSection: View {
         Section {
             row("4x6 (foto's)", has(["4x6"]))
             row("6x2x2 (strips)", has(["6x2*2", "6x2x2", "6x2_2"]))
-            if let q = queues, (has(["4x6"]) == false || has(["6x2*2", "6x2x2", "6x2_2"]) == false) {
+            if let q = queues {
+                let missing = has(["4x6"]) == false || has(["6x2*2", "6x2x2", "6x2_2"]) == false
                 Button {
                     Task {
                         loading = true
@@ -182,7 +183,8 @@ struct ServerFormatsSection: View {
                         message = ok ? "Instellingen van de printserver staan in het printlog. Stuur dat door; daarmee wordt 'weer aanzetten' gemaakt." : "Printserver niet bereikbaar."
                         loading = false
                     }
-                } label: { Label("Verzoek: ontbrekend formaat weer aanzetten", systemImage: "arrow.clockwise.circle") }
+                } label: { Label(missing ? "Verzoek: ontbrekend formaat weer aanzetten" : "Instellingen printserver in het printlog zetten",
+                                 systemImage: missing ? "arrow.clockwise.circle" : "doc.text.magnifyingglass") }
                 .disabled(loading)
                 Text("Nu aanwezig: \(q.joined(separator: ", "))").font(.footnote).foregroundStyle(.secondary)
             }
