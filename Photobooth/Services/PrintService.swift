@@ -93,6 +93,10 @@ final class PrintService: NSObject, ObservableObject {
             // Eén keer per app-start alles wat de printserver weet in het logboek (om te zien wat de WCM+ doorgeeft)
             if !fullDumpDone.contains(key), let all = await ipp({ await PrinterStatusProbe.fetch(t, all: true, timeout: 10) }) {
                 fullDumpDone.insert(key)
+                // De WCM+ geeft geen printerstatus via CUPS: ook de eigen webinterface verkennen
+                if case let .hostPort(h, _) = t.endpoint, case let .ipv4(ip) = h {
+                    await WCMProbe.explore(host: "\(ip)")
+                }
                 let text = all.keys.sorted().map { "\($0)=\(all[$0]!.joined(separator: "|").prefix(300))" }.joined(separator: "\n  ")
                 PrintLog.shared.add("status", "ALLE printergegevens (\(all.count)):\n  \(text)")
             }
