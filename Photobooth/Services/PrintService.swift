@@ -9,6 +9,10 @@ final class PrintService: NSObject, ObservableObject {
     @Published var lastMethod: String?
     /// Laatste printopdracht: gelukt of niet (voor de diagnose op afstand)
     @Published private(set) var lastPrint: (ok: Bool, at: Date, text: String)?
+    /// Status van de printer per profiel (storingen, resterende prints), elke minuut opgehaald bij de printserver
+    @Published private(set) var health: [PrinterProfile: PrinterHealth] = [:]
+    private var lastStatusDump: [String: String] = [:]
+    private var fullDumpDone: Set<String> = []
 
     /// Hoe lang geleden de printer voor dit profiel nog antwoordde (nil = nog nooit)
     func contactAge(_ profile: PrinterProfile) -> TimeInterval? {
@@ -76,6 +80,37 @@ final class PrintService: NSObject, ObservableObject {
                       let fresh = await directTarget(p, refresh: true), await ipp({ await DirectIPP.ping(fresh) }) {
                 lastContact[p.url.absoluteString] = Date()     // printserver had een ander IP-adres gekregen
             }
+        }
+    }
+
+    /// Storingen en voorraad opvragen bij de printserver. Ook als er prints in de rij staan (juist dan wil je
+    /// weten dat het papier op is), maar niet als de printserver net druk is.
+    func probeStatus() async {
+        guard Date() >= quietUntil else { return }
+        for profile in uniqueProfiles {
+            guard let p = printer(profile), let t = await directTarget(p) else { continue }
+            let key = p.url.absoluteString
+            // Eén keer per app-start alles wat de printserver weet in het logboek (om te zien wat de WCM+ doorgeeft)
+            if !fullDumpDone.contains(key), let all = await ipp({ await PrinterStatusProbe.fetch(t, all: true, timeout: 10) }) {
+                fullDumpDone.insert(key)
+                let text = all.keys.sorted().map { "\($0)=\(all[$0]!.joined(separator: "|").prefix(300))" }.joined(separator: "\n  ")
+                PrintLog.shared.add("status", "ALLE printergegevens (\(all.count)):\n  \(text)")
+            }
+            guard let a = await ipp({ await PrinterStatusProbe.fetch(t) }) else {
+                PrintLog.shared.add("status", "printerstatus opvragen mislukt")
+                continue
+            }
+            lastContact[key] = Date()
+            let h = PrinterStatusProbe.health(from: a)
+            // Alleen in het logboek als er iets veranderd is (anders wordt het te lang)
+            let dump = PrinterStatusProbe.wanted.compactMap { k in a[k].map { "\(k)=\($0.joined(separator: "|"))" } }
+                .filter { !$0.hasPrefix("printer-up-time") }.joined(separator: "; ")
+            if lastStatusDump[key] != dump {
+                lastStatusDump[key] = dump
+                PrintLog.shared.add("status", dump + " → " + h.summary)
+            }
+            // Alle profielen die deze printer gebruiken krijgen dezelfde status
+            for prof in PrinterProfile.allCases where printerURL(prof) == printerURL(profile) { health[prof] = h }
         }
     }
 
@@ -264,6 +299,7 @@ final class PrintService: NSObject, ObservableObject {
                 guard let self else { return }
                 if self.directEnabled {
                     await self.keepWarm()
+                    if tick % 3 == 0 { await self.probeStatus() }   // elke minuut de printerstatus
                     if tick % 6 == 0 { await self.warmUp() }   // af en toe ook de iOS-route warm houden
                 } else {
                     await self.warmUp()

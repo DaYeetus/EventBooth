@@ -86,6 +86,11 @@ final class DiagnosticsReporter {
                                      text: "\(name) reageert niet" + (age.map { " (al \(Int($0 / 60)) min)" } ?? "")))
                 }
             }
+            // Storingen die de printserver doorgeeft (papier op, lint op, papierstoring, klep open …)
+            if let h = printer.health[profile], Date().timeIntervalSince(h.at) < 300 {
+                let name = printer.printerName(profile) ?? "Printer"
+                for p in h.problems { out.append(Issue(code: p.code, level: p.level, text: "\(name): \(p.text)")) }
+            }
             if let lp = printer.lastPrint, !lp.ok, Date().timeIntervalSince(lp.at) < 1800 {
                 out.append(Issue(code: "print_failed", level: "error", text: lp.text))
             }
@@ -159,6 +164,13 @@ final class DiagnosticsReporter {
             var d: [String: Any] = ["profile": prof.rawValue, "name": name,
                                     "url": printer.printerURL(prof) ?? ""]
             if let age = printer.contactAge(prof) { d["contact_age"] = Int(age) }
+            if let h = printer.health[prof] {
+                var st: [String: Any] = ["state": h.state, "reasons": h.reasons, "message": h.message, "summary": h.summary,
+                                         "age": Int(Date().timeIntervalSince(h.at))]
+                if let n = h.remaining { st["remaining"] = n }
+                if !h.markerLevels.isEmpty { st["marker_levels"] = h.markerLevels }
+                d["status"] = st
+            }
             return d
         }
         if let lp = printer.lastPrint {

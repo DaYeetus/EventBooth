@@ -50,6 +50,15 @@ struct PrinterControls: View {
             Spacer()
             Text(printer.printerName(profile) ?? "Niet ingesteld").foregroundStyle(.secondary)
         }
+        if let h = printer.health[profile] {
+            HStack(alignment: .top) {
+                Label("Status", systemImage: h.problems.contains { $0.level == "error" } ? "exclamationmark.triangle.fill" : "checkmark.circle")
+                    .foregroundStyle(h.problems.contains { $0.level == "error" } ? .red : (h.problems.isEmpty ? .green : .orange))
+                Spacer()
+                Text(h.summary).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+            }
+            .font(compact ? .footnote : .body)
+        }
             .sheet(isPresented: $shared) {
                 SharedPrinterPicker(profile: profile) { p in
                     printer.useShared(profile, url: p.url, name: p.name)

@@ -333,7 +333,7 @@ enum DirectIPP {
                       hostHeader: f.count > 6 && !f[6].isEmpty ? f[6] : nil)
     }
 
-    private static func parameters(tls useTLS: Bool) -> NWParameters {
+    static func parameters(tls useTLS: Bool) -> NWParameters {
         let params: NWParameters
         if useTLS {
             let tls = NWProtocolTLS.Options()
