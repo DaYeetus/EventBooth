@@ -15,6 +15,7 @@ struct PrinterSettingsView: View {
             } header: { Text("Printer (alle formaten)") } footer: {
                 Text("Deze printer wordt gebruikt voor strips (2x6 / 2x2x6) én foto's (4x6). Geldt alleen voor deze iPad: elke iPad (photobooth of deelstation) kan een eigen printer hebben.")
             }
+            ServerFormatsSection()
             Section {
                 if let err = printer.lastError { Text(err).foregroundStyle(.red).font(.footnote) }
                 if let ev = store.current {
@@ -150,5 +151,65 @@ enum PresentationAnchor {
         var vc = scene?.keyWindow?.rootViewController
         while let presented = vc?.presentedViewController { vc = presented }
         return vc?.view
+    }
+}
+
+
+/// Formaten op de printserver (DNP WCM+): staan 4x6 en 6x2x2 (strips) aan?
+@MainActor
+struct ServerFormatsSection: View {
+    @EnvironmentObject var printer: PrintService
+    @EnvironmentObject var store: EventStore
+    @State private var queues: [String]?
+    @State private var loading = false
+    @State private var message: String?
+
+    private var profile: PrinterProfile { store.current?.layout.printerProfile ?? .strip }
+    private func has(_ keys: [String]) -> Bool? {
+        guard let q = queues else { return nil }
+        return q.contains { name in keys.contains { name.lowercased().contains($0) } }
+    }
+
+    var body: some View {
+        Section {
+            row("4x6 (foto's)", has(["4x6"]))
+            row("6x2x2 (strips)", has(["6x2*2", "6x2x2", "6x2_2"]))
+            if let q = queues, (has(["4x6"]) == false || has(["6x2*2", "6x2x2", "6x2_2"]) == false) {
+                Button {
+                    Task {
+                        loading = true
+                        let ok = await printer.logServerSettings(profile)
+                        message = ok ? "Instellingen van de printserver staan in het printlog. Stuur dat door; daarmee wordt 'weer aanzetten' gemaakt." : "Printserver niet bereikbaar."
+                        loading = false
+                    }
+                } label: { Label("Verzoek: ontbrekend formaat weer aanzetten", systemImage: "arrow.clockwise.circle") }
+                .disabled(loading)
+                Text("Nu aanwezig: \(q.joined(separator: ", "))").font(.footnote).foregroundStyle(.secondary)
+            }
+            if let message { Text(message).font(.footnote).foregroundStyle(.secondary) }
+            Button(loading ? "Bezig…" : "Opnieuw controleren") { Task { await load() } }.disabled(loading)
+        } header: { Text("Formaten op de printserver") } footer: {
+            Text("De DNP-printserver maakt per formaat een printrij. Soms valt er één weg (bijv. na het wisselen van de rol).")
+        }
+        .task { await load() }
+    }
+
+    private func load() async {
+        loading = true
+        queues = await printer.serverQueues(profile)
+        if queues == nil { message = "Kon de printserver niet bereiken." }
+        loading = false
+    }
+
+    @ViewBuilder private func row(_ title: String, _ on: Bool?) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            switch on {
+            case .some(true): Label("Aan", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+            case .some(false): Label("Ontbreekt", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+            case .none: Text(loading ? "…" : "onbekend").foregroundStyle(.secondary)
+            }
+        }
     }
 }

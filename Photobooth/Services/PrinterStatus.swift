@@ -139,7 +139,7 @@ enum PrinterStatusProbe {
                          "printer-info", "printer-up-time", "printer-state-change-time"]
 
     /// Get-Printer-Attributes. `all` = alles wat de printserver weet (alleen voor in het logboek).
-    static func fetch(_ t: DirectIPP.Target, all: Bool = false, timeout: Double = 8) async -> [String: [String]]? {
+    static func fetch(_ t: DirectIPP.Target, all: Bool = false, op: UInt16 = 0x000B, attributes: [String]? = nil, timeout: Double = 8) async -> [String: [String]]? {
         let conn = NWConnection(to: t.endpoint, using: DirectIPP.parameters(tls: t.tls))
         let box = Box()
         return await withCheckedContinuation { cont in
@@ -177,7 +177,7 @@ enum PrinterStatusProbe {
                     let hostField = t.hostHeader ?? "\(host):\(port)"
                     let uriHost = t.hostHeader.map { $0.contains(":") ? $0 : "\($0):\(port)" } ?? "\(host):\(port)"
                     let uri = "\(t.tls ? "ipps" : "ipp")://\(uriHost)/\(t.resource)"
-                    let body = request(uri: uri, attributes: all ? ["all"] : wanted)
+                    let body = request(uri: uri, op: op, attributes: attributes ?? (all ? ["all"] : wanted))
                     var head = "POST /\(t.resource) HTTP/1.1\r\nHost: \(hostField)\r\nContent-Type: application/ipp\r\n"
                     head += "Content-Length: \(body.count)\r\nConnection: close\r\n\r\n"
                     conn.send(content: Data(head.utf8) + body, completion: .contentProcessed { err in
@@ -196,8 +196,8 @@ enum PrinterStatusProbe {
 
     private final class Box: @unchecked Sendable { var data = Data() }
 
-    static func request(uri: String, attributes: [String]) -> Data {
-        var d = Data([0x02, 0x00, 0x00, 0x0B, 0x00, 0x00, 0x00, 0x02])   // IPP 2.0, Get-Printer-Attributes
+    static func request(uri: String, op: UInt16 = 0x000B, attributes: [String]) -> Data {
+        var d = Data([0x02, 0x00, UInt8(op >> 8), UInt8(op & 0xFF), 0x00, 0x00, 0x00, 0x02])   // IPP 2.0, Get-Printer-Attributes
         d.append(0x01)
         func attr(_ tag: UInt8, _ name: String, _ value: String) {
             let n = Data(name.utf8), v = Data(value.utf8)

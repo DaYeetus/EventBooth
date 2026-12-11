@@ -113,6 +113,34 @@ final class PrintService: NSObject, ObservableObject {
         }
     }
 
+    // MARK: Formaten op de printserver (DNP WCM+)
+
+    /// IP-adres van de printserver voor dit profiel
+    func serverHost(_ profile: PrinterProfile) async -> String? {
+        guard let p = printer(profile), let t = await directTarget(p),
+              case let .hostPort(h, _) = t.endpoint, case let .ipv4(ip) = h else { return nil }
+        return "\(ip)"
+    }
+
+    /// Welke formaten (printrijen) de printserver nu aanbiedt
+    func serverQueues(_ profile: PrinterProfile) async -> [String]? {
+        guard let host = await serverHost(profile) else { return nil }
+        return await ipp({ await WCMHub.queues(host: host) })
+    }
+
+    /// Instellingen van de printer op de WCM+ in het printlog (alleen lezen), om "formaat aanzetten" te kunnen bouwen
+    func logServerSettings(_ profile: PrinterProfile) async -> Bool {
+        guard let host = await serverHost(profile) else { return false }
+        PrintLog.shared.add("wcm", "printrijen: " + ((await WCMHub.queues(host: host))?.joined(separator: ", ") ?? "onbekend"))
+        guard let list = await WCMHub.printers(host: host), let serial = list.first?["serialNumber"] as? String else { return false }
+        let r1 = await WCMHub.call(host: host, target: "GetPrinterSettings", arguments: [serial], timeout: 10, logRaw: true)
+        if r1?.result == nil {
+            // Misschien wil de WCM+ het hele printerobject of het id
+            if let first = list.first { _ = await WCMHub.call(host: host, target: "GetPrinterSettings", arguments: [first], timeout: 10, logRaw: true) }
+        }
+        return true
+    }
+
     /// Is het bewaarde adres helemaal niet meer bereikbaar (ander IP)? Zo niet, dan is de printserver
     /// alleen druk en heeft opnieuw zoeken/uitproberen geen zin (dat maakt het juist erger).
     private func addressMoved(_ t: DirectIPP.Target) async -> Bool {

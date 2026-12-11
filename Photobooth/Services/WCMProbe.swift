@@ -126,9 +126,21 @@ enum WCMHub {
     private final class State: @unchecked Sendable {
         var buffer = ""
         var handshaken = false
+        var result: Any?
+        var gotResult = false
+        var event: Any?
     }
 
+    /// Printerlijst (status, media, resterende prints …) via "GetPrinters" → bericht "Printers"
     static func printers(host: String, timeout: Double = 8, logRaw: Bool = false) async -> [[String: Any]]? {
+        guard let r = await call(host: host, target: "GetPrinters", waitForEvent: "Printers", timeout: timeout, logRaw: logRaw),
+              let args = r.event as? [Any] else { return nil }
+        return (args.first as? [[String: Any]]) ?? args.compactMap { $0 as? [String: Any] }
+    }
+
+    /// Eén aanroep op de UiHub. Wacht op het antwoord (completion) en/of op een bepaald bericht van de server.
+    static func call(host: String, target: String, arguments: [Any] = [], waitForEvent: String? = nil,
+                     timeout: Double = 8, logRaw: Bool = false) async -> (result: Any?, event: Any?)? {
         let log = PrintLog.shared
         guard let (code, body) = await WCMProbe.request(host: host, method: "POST", path: "/UiHub/negotiate?negotiateVersion=1", body: Data()) else {
             if logRaw { log.add("wcm", "UiHub negotiate: geen antwoord") }
@@ -139,10 +151,11 @@ enum WCMHub {
             if logRaw { log.add("wcm", "UiHub negotiate HTTP \(code): " + String(decoding: body.prefix(400), as: UTF8.self)) }
             return nil
         }
-        if logRaw { log.add("wcm", "UiHub negotiate OK: " + String(decoding: body.prefix(400), as: UTF8.self)) }
         var allowed = CharacterSet.alphanumerics; allowed.insert(charactersIn: "-_.~")
         let enc = token.addingPercentEncoding(withAllowedCharacters: allowed) ?? token
-        guard let url = URL(string: "ws://\(host)/UiHub?id=\(enc)") else { return nil }
+        guard let url = URL(string: "ws://\(host)/UiHub?id=\(enc)"),
+              let argData = try? JSONSerialization.data(withJSONObject: arguments),
+              let argText = String(data: argData, encoding: .utf8) else { return nil }
 
         let params = NWParameters.tcp
         let ws = NWProtocolWebSocket.Options()
@@ -152,13 +165,18 @@ enum WCMHub {
         let conn = NWConnection(to: .url(url), using: params)
         let st = State()
         let rs = "\u{1e}"
+        let targetJSON = String(data: (try? JSONSerialization.data(withJSONObject: [target])) ?? Data(), encoding: .utf8)?.dropFirst().dropLast() ?? "\"\(target)\""
 
-        return await withCheckedContinuation { (cont: CheckedContinuation<[[String: Any]]?, Never>) in
+        return await withCheckedContinuation { (cont: CheckedContinuation<(result: Any?, event: Any?)?, Never>) in
             let once = PrintCallbacks.Once()
-            func finish(_ r: [[String: Any]]?) {
+            func finish(_ ok: Bool) {
                 guard once.fire() else { return }
                 conn.cancel()
-                cont.resume(returning: r)
+                cont.resume(returning: ok ? (st.result, st.event) : nil)
+            }
+            func checkDone() {
+                let needEvent = waitForEvent != nil
+                if (!needEvent || st.event != nil) && (needEvent || st.gotResult) { finish(true) }
             }
             func send(_ text: String) {
                 let meta = NWProtocolWebSocket.Metadata(opcode: .text)
@@ -168,22 +186,20 @@ enum WCMHub {
             func handle(_ msg: String) {
                 if !st.handshaken {
                     st.handshaken = true
-                    if msg.contains("error") { if logRaw { log.add("wcm", "UiHub handshake fout: \(msg)") }; finish(nil); return }
-                    send(#"{"type":1,"target":"GetPrinters","arguments":[],"invocationId":"1"}"# + rs)
+                    if msg.contains("error") { if logRaw { log.add("wcm", "UiHub handshake fout: \(msg)") }; finish(false); return }
+                    send("{\"type\":1,\"target\":\(targetJSON),\"arguments\":\(argText),\"invocationId\":\"1\"}" + rs)
                     return
                 }
                 guard let obj = try? JSONSerialization.jsonObject(with: Data(msg.utf8)) as? [String: Any] else { return }
                 let type = obj["type"] as? Int ?? 0
-                if type == 1, let target = obj["target"] as? String {
-                    if logRaw { log.add("wcm", "UiHub → \(target): " + String(msg.prefix(3000))) }
-                    if target == "Printers", let args = obj["arguments"] as? [Any] {
-                        let list = (args.first as? [[String: Any]]) ?? (args.compactMap { $0 as? [String: Any] })
-                        finish(list)
-                    }
-                } else if type == 3, logRaw {
-                    log.add("wcm", "UiHub GetPrinters klaar: " + String(msg.prefix(500)))
+                if logRaw, type == 1 || type == 3 { log.add("wcm", "UiHub ← " + String(msg.prefix(4000))) }
+                if type == 1, let t = obj["target"] as? String, t == waitForEvent {
+                    st.event = obj["arguments"]; checkDone()
+                } else if type == 3, (obj["invocationId"] as? String) == "1" {
+                    if let e = obj["error"] as? String { log.add("wcm", "UiHub \(target) fout: \(e)") }
+                    st.result = obj["result"]; st.gotResult = true; checkDone()
                 } else if type == 7 {
-                    finish(nil)
+                    finish(false)
                 }
             }
             func receive() {
@@ -196,7 +212,7 @@ enum WCMHub {
                             handle(msg)
                         }
                     }
-                    if error != nil { finish(nil); return }
+                    if error != nil { finish(false); return }
                     receive()
                 }
             }
@@ -207,19 +223,27 @@ enum WCMHub {
                     receive()
                 case .failed(let e):
                     if logRaw { log.add("wcm", "UiHub websocket mislukt: \(e)") }
-                    finish(nil)
+                    finish(false)
                 case .waiting(let e):
                     if logRaw { log.add("wcm", "UiHub websocket wacht: \(e)") }
-                    finish(nil)
-                case .cancelled: finish(nil)
+                    finish(false)
+                case .cancelled: finish(false)
                 default: break
                 }
             }
             conn.start(queue: .global(qos: .utility))
             DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
-                if logRaw { log.add("wcm", "UiHub: geen Printers-bericht binnen \(Int(timeout)) s") }
-                finish(nil)
+                if logRaw { log.add("wcm", "UiHub \(target): geen (volledig) antwoord binnen \(Int(timeout)) s") }
+                finish(st.gotResult || st.event != nil)
             }
         }
+    }
+
+    /// Welke printrijen (formaten) de printserver nu heeft, via CUPS: bijv. ["DS620-4x6", "DS620-6x2*2"]
+    static func queues(host: String) async -> [String]? {
+        guard let port = NWEndpoint.Port(rawValue: 631) else { return nil }
+        let t = DirectIPP.Target(endpoint: .hostPort(host: NWEndpoint.Host(host), port: port), tls: false, resource: "", formats: [], label: "")
+        guard let a = await PrinterStatusProbe.fetch(t, op: 0x4002, attributes: ["printer-name"]) else { return nil }
+        return a["printer-name"]
     }
 }
