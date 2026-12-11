@@ -11,10 +11,35 @@ struct PrinterHealth: Equatable {
     var markerNames: [String] = []
     var markerMessage: String = ""         // bijv. "56 native prints remaining on 6x8 media"
     var alerts: [String] = []              // printer-alert-description
+    // Uit de WCM+ zelf (UiHub): de echte printerstatus
+    var wcmCode: Int? = nil                // printerStatus-code van DNP
+    var wcmText: String = ""               // tekst bij die code (uit de WCM-vertalingen)
+    var wcmSeverity: Int = 0               // 0 = in orde
+    var media: String = ""                 // bijv. "6x8"
+    var mediaRemaining: Int? = nil
+    var lifeCounter: Int? = nil
     var at = Date()
+
+    /// Gegevens van de WCM+ erbij zetten (eerste printer in de lijst)
+    mutating func merge(wcm p: [String: Any]) {
+        func int(_ k: String) -> Int? {
+            if let n = p[k] as? Int { return n }
+            if let n = p[k] as? Double { return Int(n) }
+            if let s = p[k] as? String { return Int(s.filter(\.isNumber)) }
+            return nil
+        }
+        wcmCode = int("printerStatus")
+        wcmSeverity = int("severity") ?? 0
+        media = (p["media"] as? String) ?? (p["media"].map { "\($0)" } ?? "")
+        mediaRemaining = int("mediaRemaining")
+        lifeCounter = int("lifeCounter")
+        let txt = wcmCode.flatMap { WCMHub.statusTexts[String($0)] } ?? (p["status"] as? String) ?? ""
+        wcmText = txt.isEmpty ? (wcmCode.map { "statuscode \($0)" } ?? "") : txt
+    }
 
     /// Nog prints op de rol (uit de tekst van de printserver of het voorraadniveau), nil = onbekend
     var remaining: Int? {
+        if let n = mediaRemaining { return n }
         let texts = [markerMessage, message] + alerts
         for t in texts {
             if let r = t.range(of: #"(\d+)\s*(native\s+)?prints?\s+remaining"#, options: [.regularExpression, .caseInsensitive]),
@@ -58,6 +83,23 @@ struct PrinterHealth: Equatable {
                 add("printer_other", warn ? "warning" : "error", "Printer meldt: \(t)")
             }
         }
+        // Status van de WCM+ (DNP): bij een melding (severity ≠ 0) op trefwoord indelen
+        if wcmSeverity != 0 || wcmCode == 16 || wcmCode == 17 {
+            let t = wcmText.lowercased()
+            if t.contains("paper") || t.contains("media end") || t.contains("no media") || t.contains("papier") {
+                add("printer_paper_out", "error", t.contains("jam") ? "Papierstoring in de printer" : "Printpapier op of papierstoring")
+            } else if t.contains("ribbon") || t.contains("lint") || t.contains("ink") {
+                add("printer_ribbon_out", "error", "Lint (ribbon): \(wcmText)")
+            } else if t.contains("cover") || t.contains("door") || t.contains("open") || t.contains("klep") {
+                add("printer_door", "error", "Klep van de printer staat open")
+            } else if t.contains("jam") {
+                add("printer_jam", "error", "Papierstoring in de printer")
+            } else if t.contains("offline") || t.contains("disconnect") || t.contains("not connected") || wcmCode == 16 || wcmCode == 17 {
+                add("printer_disconnected", "error", "Printer niet aangesloten of uit (\(wcmText))")
+            } else {
+                add("printer_other", "error", "Printer meldt: \(wcmText)")
+            }
+        }
         // DNP geeft soms alleen een tekst (bijv. "Paper End", "Ribbon End", "Paper Jam", "Cover Open")
         let m = (message + " " + alerts.joined(separator: " ")).lowercased()
         if m.contains("paper end") || m.contains("media end") || m.contains("paper out") { add("printer_paper_out", "error", "Printpapier op") }
@@ -77,7 +119,7 @@ struct PrinterHealth: Equatable {
     var summary: String {
         let p = problems
         if !p.isEmpty { return p.map(\.text).joined(separator: " · ") }
-        var s = state == 4 ? "Bezig met printen" : (state == 5 ? "Gestopt" : "Klaar")
+        var s = !wcmText.isEmpty ? wcmText : (state == 4 ? "Bezig met printen" : (state == 5 ? "Gestopt" : "Klaar"))
         if let n = remaining { s += " · nog \(n) prints op de rol" }
         return s
     }

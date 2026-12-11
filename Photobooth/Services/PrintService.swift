@@ -12,6 +12,7 @@ final class PrintService: NSObject, ObservableObject {
     /// Status van de printer per profiel (storingen, resterende prints), elke minuut opgehaald bij de printserver
     @Published private(set) var health: [PrinterProfile: PrinterHealth] = [:]
     private var lastStatusDump: [String: String] = [:]
+    private var lastWcmDump: [String: String] = [:]
     private var fullDumpDone: Set<String> = []
 
     /// Hoe lang geleden de printer voor dit profiel nog antwoordde (nil = nog nooit)
@@ -105,7 +106,14 @@ final class PrintService: NSObject, ObservableObject {
                 continue
             }
             lastContact[key] = Date()
-            let h = PrinterStatusProbe.health(from: a)
+            var h = PrinterStatusProbe.health(from: a)
+            // De echte printerstatus zit in de WCM+ zelf (UiHub)
+            if case let .hostPort(hh, _) = t.endpoint, case let .ipv4(ip) = hh,
+               let list = await WCMHub.printers(host: "\(ip)"), let first = list.first {
+                h.merge(wcm: first)
+                let dumpW = "wcm: code=\(h.wcmCode.map(String.init) ?? "-") '\(h.wcmText)' severity=\(h.wcmSeverity) media=\(h.media) rest=\(h.mediaRemaining.map(String.init) ?? "-") teller=\(h.lifeCounter.map(String.init) ?? "-")"
+                if lastWcmDump[key] != dumpW { lastWcmDump[key] = dumpW; PrintLog.shared.add("status", dumpW) }
+            }
             // Alleen in het logboek als er iets veranderd is (anders wordt het te lang)
             let dump = PrinterStatusProbe.wanted.compactMap { k in a[k].map { "\(k)=\($0.joined(separator: "|"))" } }
                 .filter { !$0.hasPrefix("printer-up-time") }.joined(separator: "; ")

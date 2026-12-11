@@ -169,6 +169,9 @@ final class DiagnosticsReporter {
                                          "age": Int(Date().timeIntervalSince(h.at))]
                 if let n = h.remaining { st["remaining"] = n }
                 if !h.markerLevels.isEmpty { st["marker_levels"] = h.markerLevels }
+                if let c = h.wcmCode { st["wcm_code"] = c; st["wcm_text"] = h.wcmText; st["severity"] = h.wcmSeverity }
+                if !h.media.isEmpty { st["media"] = h.media }
+                if let n = h.lifeCounter { st["life_counter"] = n }
                 d["status"] = st
             }
             return d
