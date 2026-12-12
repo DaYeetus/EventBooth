@@ -217,6 +217,28 @@ final class DiagnosticsReporter {
                 sendFull = true
                 lastSent = .distantPast    // meteen opnieuw, nu met het hele logboek
             }
+            // Prints die op de website zijn aangevraagd (Foto's › selecteren › Printen)
+            if let jobs = resp["print_jobs"] as? [[String: Any]], !jobs.isEmpty {
+                let profile = store.current?.layout.printerProfile ?? .strip
+                Task { @MainActor in
+                    for job in jobs {
+                        guard let s = job["url"] as? String, let url = URL(string: s) else { continue }
+                        let copies = max(1, min(5, job["copies"] as? Int ?? 1))
+                        let name = job["name"] as? String ?? "Website"
+                        do {
+                            let (data, resp) = try await URLSession.shared.data(from: url)
+                            guard (resp as? HTTPURLResponse)?.statusCode == 200, let img = UIImage(data: data) else {
+                                PrintLog.shared.add("print", "print van de website kon niet worden opgehaald (\(name))")
+                                continue
+                            }
+                            PrintLog.shared.add("print", "print via de website: \(copies)× \(name)")
+                            _ = await printer.print(sheet: img, copies: copies, profile: profile, jobName: name)
+                        } catch {
+                            PrintLog.shared.add("print", "print van de website ophalen mislukt: \(error.localizedDescription)")
+                        }
+                    }
+                }
+            }
             if let cmd = resp["command"] as? String, cmd == "sync" {
                 // Synchronisatie op afstand (website › Apparaten): event opnieuw ophalen, komende week klaarzetten
                 PrintLog.shared.add("sync", "synchronisatie op afstand gevraagd via de website")
