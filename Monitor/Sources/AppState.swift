@@ -18,8 +18,20 @@ final class AppState: ObservableObject {
     @Published var lastLoaded: Date?
     @Published var loading = false
 
-    @Published var prefs = PushPrefs(codes: ["printer_paper_out", "printer_jam", "printer_ribbon_out", "printer_door", "offline"],
-                                     sound: true, resolved: false, delay: 2)
+    /// Meldingsinstellingen: op de telefoon bewaard (en naar de server gestuurd), zodat ze na herstarten blijven
+    @Published var prefs: PushPrefs = AppState.storedPrefs() {
+        didSet {
+            if let d = try? JSONEncoder().encode(prefs) { UserDefaults.standard.set(d, forKey: "pushPrefs") }
+        }
+    }
+
+    private static func storedPrefs() -> PushPrefs {
+        if let d = UserDefaults.standard.data(forKey: "pushPrefs"), let p = try? JSONDecoder().decode(PushPrefs.self, from: d) {
+            return p
+        }
+        return PushPrefs(codes: ["printer_paper_out", "printer_jam", "printer_ribbon_out", "printer_door", "offline"],
+                         sound: true, resolved: false, delay: 2)
+    }
     @Published var categories: [PushCategory] = []
     @Published var serverPush = true
     @Published var pushAllowed: Bool? = nil
@@ -127,7 +139,8 @@ final class AppState: ObservableObject {
     func loadPrefs() async {
         guard loggedIn else { return }
         if let r = try? await api.request("GET", "/push", as: PushResponse.self) {
-            if pushToken != nil { prefs = r.prefs }
+            // Alleen overnemen als er op deze telefoon nog niets bewaard is (bijv. na herinstalleren)
+            if UserDefaults.standard.data(forKey: "pushPrefs") == nil, pushToken != nil { prefs = r.prefs }
             categories = r.categories ?? []
             serverPush = r.configured ?? true
         }
@@ -143,7 +156,8 @@ final class AppState: ObservableObject {
         guard loggedIn, let t = pushToken else { return }
         let body: [String: Any] = ["token": t, "prefs": ["codes": prefs.codes, "sound": prefs.sound, "resolved": prefs.resolved, "delay": prefs.delay]]
         do {
-            prefs = try await api.request("POST", "/push", body: body, as: PushResponse.self).prefs
+            let saved = try await api.request("POST", "/push", body: body, as: PushResponse.self).prefs
+            if saved != prefs { prefs = saved }
         } catch {
             handle(error)
         }
