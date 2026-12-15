@@ -29,7 +29,7 @@ final class AppState: ObservableObject {
         if let d = UserDefaults.standard.data(forKey: "pushPrefs"), let p = try? JSONDecoder().decode(PushPrefs.self, from: d) {
             return p
         }
-        return PushPrefs(codes: ["printer_paper_out", "printer_jam", "printer_ribbon_out", "printer_door", "offline"],
+        return PushPrefs(codes: ["printer_paper_out", "printer_jam", "printer_ribbon_out", "printer_door"],
                          sound: true, resolved: false, delay: 2)
     }
     @Published var categories: [PushCategory] = []

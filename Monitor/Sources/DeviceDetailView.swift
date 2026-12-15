@@ -17,15 +17,15 @@ struct DeviceDetailView: View {
             }
             if let d {
                 if !d.issues.isEmpty {
-                    Section("Storingen nu") {
+                    Section("Meldingen nu") {
                         ForEach(d.issues) { i in
                             HStack(alignment: .top, spacing: 12) {
                                 Image(systemName: issueIcon(i.code))
-                                    .foregroundStyle(i.isError ? Color.pbBad : Color.pbWarn)
+                                    .foregroundStyle(i.isError ? Color.pbBad : (i.isConnection ? Color.secondary : Color.pbWarn))
                                     .font(.title3)
                                     .frame(width: 28)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(i.message).font(.headline).foregroundStyle(i.isError ? Color.pbBad : Color.pbWarn)
+                                    Text(i.message).font(.headline).foregroundStyle(i.isError ? Color.pbBad : (i.isConnection ? Color.primary : Color.pbWarn))
                                     Text("sinds \(Fmt.dateTime(i.since)) · \(Fmt.since(i.since))").font(.caption).foregroundStyle(.secondary)
                                 }
                             }

@@ -9,7 +9,9 @@ struct Issue: Codable, Identifiable, Hashable {
     let level: String
     let message: String
     let since: String
-    var isError: Bool { level == "error" }
+    /// Verbindingsmeldingen (geen internet, printserver onbereikbaar): gebeurt na elk event, telt niet als storing
+    var isConnection: Bool { ["offline", "sync", "uploads", "printer_offline"].contains(code) }
+    var isError: Bool { level == "error" && !isConnection }
 }
 
 struct PrinterInfo: Codable, Hashable {
@@ -45,6 +47,7 @@ struct DeviceSummary: Codable, Identifiable, Hashable {
     let owner: String?
 
     var errorCount: Int { issues.filter { $0.isError }.count }
+    var otherIssues: [Issue] { issues.filter { !$0.isError } }
 }
 
 struct Row: Codable, Hashable {

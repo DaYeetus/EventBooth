@@ -150,8 +150,8 @@ struct DeviceRow: View {
                     }
                 }
                 .font(.caption)
-                ForEach(d.issues.filter { !$0.isError }) { i in
-                    Text(i.message).font(.caption).foregroundStyle(Color.pbWarn)
+                ForEach(d.otherIssues) { i in
+                    Text(i.message).font(.caption).foregroundStyle(i.isConnection ? Color.secondary : Color.pbWarn)
                 }
             }
         }
