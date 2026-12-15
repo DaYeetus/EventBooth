@@ -107,16 +107,16 @@ jobs:
               bid_id = exact[0]["id"]
               c2, caps = get(f"/v1/bundleIds/{bid_id}/bundleIdCapabilities")
               have = [x["attributes"]["capabilityType"] for x in (caps["data"] if c2 == 200 else [])]
-              if "ACCESS_WIFI_INFORMATION" in have: print("Wifi-informatie staat al aan op de App ID.")
-              else:
-                  body = json.dumps({"data": {"type": "bundleIdCapabilities", "attributes": {"capabilityType": "ACCESS_WIFI_INFORMATION"},
+              for cap, label in (("ACCESS_WIFI_INFORMATION", "Access WiFi Information"), ("HOT_SPOT", "Hotspot")):
+                  if cap in have: print(f"{label} staat al aan op de App ID."); continue
+                  body = json.dumps({"data": {"type": "bundleIdCapabilities", "attributes": {"capabilityType": cap},
                                               "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": bid_id}}}}}).encode()
                   r = urllib.request.Request("https://api.appstoreconnect.apple.com/v1/bundleIdCapabilities", data=body, method="POST",
                                              headers={"Authorization": "Bearer " + tok, "Content-Type": "application/json"})
                   try:
-                      with urllib.request.urlopen(r) as f: print("Wifi-informatie aangezet op de App ID.")
+                      with urllib.request.urlopen(r) as f: print(f"{label} aangezet op de App ID.")
                   except urllib.error.HTTPError as e:
-                      print("::warning::Kon 'Access WiFi Information' niet aanzetten (" + str(e.code) + "): " + e.read().decode()[:300] + ". Zet het zelf aan op developer.apple.com > Identifiers > deze app.")
+                      print(f"::warning::Kon '{label}' niet aanzetten (" + str(e.code) + "): " + e.read().decode()[:300] + ". Zet het zelf aan op developer.apple.com > Identifiers > deze app.")
           EOF
 
       - name: Archief bouwen

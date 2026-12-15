@@ -143,6 +143,13 @@ struct AdminView: View {
                             Text(led.state.text).foregroundStyle(.secondary)
                         }
                     }
+                    NavigationLink { WiFiSettingsView() } label: {
+                        HStack {
+                            Label("Wifi", systemImage: "wifi")
+                            Spacer()
+                            Text(WiFiKeeper.shared.configured ? WiFiKeeper.shared.ssid : "Niet ingesteld").foregroundStyle(.secondary)
+                        }
+                    }
                     NavigationLink { PrinterSettingsView() } label: {
                         HStack {
                             Label("Printer", systemImage: "printer")

@@ -139,6 +139,7 @@ struct RootView: View {
         store.isBusy = { [weak booth] in booth?.isBusy ?? false }
         store.startAutoRefresh(settings: settings)
         store.startPrefetch(settings: settings)
+        WiFiKeeper.shared.start()                 // na stroomstoring opnieuw met het booth-wifi verbinden
         WiFiInfo.shared.refresh()                 // wifi-naam (vraagt eenmalig om locatietoegang)   // komende week alvast downloaden, oude events opruimen
         devLog.start(settings: settings)
         uploads.startCleanup()                  // foto's 1 dag na het event van de iPad (als alles online staat)        // printlog online zetten (ontwikkelaarspagina)

@@ -51,6 +51,13 @@ struct QuickSettingsView: View {
                         Text(wifi.checked ? "niet verbonden" : "…").foregroundStyle(.secondary)
                     }
                 }
+                NavigationLink { WiFiSettingsView() } label: {
+                    HStack {
+                        Text("Automatisch verbinden met")
+                        Spacer()
+                        Text(WiFiKeeper.shared.configured ? WiFiKeeper.shared.ssid : "niet ingesteld").foregroundStyle(.secondary)
+                    }
+                }
                 if wifi.needsPermission {
                     Button("Toegang geven (Instellingen › Photobooth › Locatie)") {
                         if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
