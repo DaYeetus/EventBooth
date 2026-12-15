@@ -54,7 +54,7 @@ struct Row: Codable, Hashable {
     let sub: String
 }
 
-struct Section: Codable, Hashable {
+struct InfoSection: Codable, Hashable {
     let title: String
     let rows: [Row]
 }
@@ -81,7 +81,7 @@ struct DeviceDetail: Codable, Hashable {
     let printer: PrinterInfo?
     let shared: Bool
     let owner: String?
-    let sections: [Section]
+    let sections: [InfoSection]
     let history: [HistoryItem]
     let log_days: [String]
     let can_control: Bool
