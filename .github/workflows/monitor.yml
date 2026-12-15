@@ -1,0 +1,179 @@
+# iPhone-app "Booth Monitor" (apparaten en storingen bekijken + pushmeldingen).
+# - Bij elke wijziging in Monitor/ wordt gecontroleerd of hij bouwt (zonder ondertekenen).
+# - Handmatig starten (Actions › "Booth Monitor (iPhone)" › Run workflow) maakt een ondertekende build;
+#   met "upload" aangevinkt gaat hij naar TestFlight. Gebruikt dezelfde secrets als de iPad-app.
+# Bij de eerste handmatige run wordt het bundle-ID nl.eventvrienden.boothmonitor bij Apple geregistreerd
+# met Push Notifications aan; daarna kun je in App Store Connect de app aanmaken met dat bundle-ID.
+name: Booth Monitor (iPhone)
+
+on:
+  push:
+    branches: [main]
+    paths: ['Monitor/**', '.github/workflows/monitor.yml']
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: 'Naar TestFlight uploaden'
+        type: boolean
+        default: false
+      version:
+        description: 'Versienummer (bijv. 1.0). Leeg = zoals in het project.'
+        required: false
+        default: ''
+      notes:
+        description: 'Wat is er nieuw? (komt bij de TestFlight-build)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+    env:
+      TEAM_ID: ${{ vars.APPLE_TEAM_ID || secrets.APPLE_TEAM_ID }}
+      ISSUER_ID: ${{ vars.APPSTORE_ISSUER_ID || secrets.APPSTORE_ISSUER_ID }}
+      KEY_ID: ${{ vars.APPSTORE_API_KEY_ID || secrets.APPSTORE_API_KEY_ID }}
+      SIGNED: ${{ github.event_name == 'workflow_dispatch' }}
+      BUNDLE_ID: nl.eventvrienden.boothmonitor
+    steps:
+      - name: Code ophalen
+        uses: actions/checkout@v4
+
+      - name: XcodeGen installeren en project maken
+        working-directory: Monitor
+        run: |
+          xcodebuild -version
+          brew install xcodegen >/dev/null
+          xcodegen generate
+
+      - name: Bouwen ter controle (zonder ondertekenen)
+        if: env.SIGNED != 'true'
+        working-directory: Monitor
+        run: |
+          set -o pipefail
+          xcodebuild build -project BoothMonitor.xcodeproj -scheme BoothMonitor -configuration Release \
+            -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO \
+            | tee ../build.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "BUILD SUCCEEDED" ../build.log || { echo "::error::Bouwen mislukt"; grep -E "error:" ../build.log | head -30; exit 1; }
+
+      - name: API-sleutel klaarzetten
+        if: env.SIGNED == 'true'
+        env:
+          P8: ${{ secrets.APPSTORE_API_PRIVATE_KEY }}
+        run: |
+          for v in TEAM_ID ISSUER_ID KEY_ID; do echo "$v=$(printf '%s' "${!v}" | tr -d '[:space:]')" >> "$GITHUB_ENV"; done
+          KEY_ID=$(printf '%s' "$KEY_ID" | tr -d '[:space:]')
+          mkdir -p "$RUNNER_TEMP/keys"
+          printf '%s\n' "$P8" > "$RUNNER_TEMP/keys/AuthKey_${KEY_ID}.p8"
+          echo "KEY_PATH=$RUNNER_TEMP/keys/AuthKey_${KEY_ID}.p8" >> "$GITHUB_ENV"
+
+      - name: Bundle-ID en pushmeldingen regelen bij Apple
+        if: env.SIGNED == 'true'
+        run: |
+          pip3 install --quiet --break-system-packages pyjwt cryptography 2>/dev/null || pip3 install --quiet pyjwt cryptography
+          python3 - <<'PY'
+          import os, time, json, urllib.request, urllib.error, jwt
+          key = open(os.environ["KEY_PATH"]).read()
+          tok = jwt.encode({"iss": os.environ["ISSUER_ID"], "iat": int(time.time()), "exp": int(time.time()) + 600, "aud": "appstoreconnect-v1"},
+                           key, algorithm="ES256", headers={"kid": os.environ["KEY_ID"], "typ": "JWT"})
+          def call(method, path, body=None):
+              r = urllib.request.Request("https://api.appstoreconnect.apple.com" + path, method=method,
+                                         data=json.dumps(body).encode() if body else None,
+                                         headers={"Authorization": "Bearer " + tok, "Content-Type": "application/json"})
+              try:
+                  with urllib.request.urlopen(r) as f: return f.status, json.load(f)
+              except urllib.error.HTTPError as e: return e.code, e.read().decode()[:500]
+          bid = os.environ["BUNDLE_ID"]
+          code, ids = call("GET", "/v1/bundleIds?filter[identifier]=" + bid)
+          if code == 401: print("::error::Apple weigert de API-sleutel (401)."); raise SystemExit(1)
+          exact = [d for d in (ids["data"] if code == 200 else []) if d["attributes"]["identifier"] == bid]
+          if exact:
+              bid_id = exact[0]["id"]; print("Bundle-ID bestaat al:", bid)
+          else:
+              c, r = call("POST", "/v1/bundleIds", {"data": {"type": "bundleIds", "attributes": {"identifier": bid, "name": "Booth Monitor", "platform": "IOS"}}})
+              if c not in (200, 201): print(f"::error::Bundle-ID registreren mislukt ({c}): {r}"); raise SystemExit(1)
+              bid_id = r["data"]["id"]; print("Bundle-ID geregistreerd:", bid)
+          c, caps = call("GET", f"/v1/bundleIds/{bid_id}/bundleIdCapabilities")
+          have = [x["attributes"]["capabilityType"] for x in (caps["data"] if c == 200 else [])]
+          if "PUSH_NOTIFICATIONS" in have: print("Push Notifications staat al aan.")
+          else:
+              c, r = call("POST", "/v1/bundleIdCapabilities", {"data": {"type": "bundleIdCapabilities", "attributes": {"capabilityType": "PUSH_NOTIFICATIONS"},
+                                                                        "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": bid_id}}}}})
+              print("Push Notifications aangezet." if c in (200, 201) else f"::warning::Push Notifications aanzetten mislukt ({c}): {r}")
+          c, apps = call("GET", "/v1/apps?filter[bundleId]=" + bid)
+          has_app = c == 200 and bool(apps["data"])
+          print("App in App Store Connect:", "gevonden" if has_app else "NOG NIET aangemaakt")
+          if not has_app: print("::warning::Maak in App Store Connect een nieuwe app aan (Apps > + > Nieuwe app, iOS) met bundle-ID " + bid + ". Daarna kan er geüpload worden.")
+          open(os.environ["GITHUB_ENV"], "a").write(f"HAS_APP={'1' if has_app else '0'}\n")
+          PY
+
+      - name: Archief bouwen
+        if: env.SIGNED == 'true'
+        working-directory: Monitor
+        run: |
+          set -o pipefail
+          VERSION_ARG=""
+          if [ -n "${{ github.event.inputs.version }}" ]; then VERSION_ARG="MARKETING_VERSION=${{ github.event.inputs.version }}"; fi
+          BUILD=$(( ${{ github.run_number }} + 1 ))
+          echo "BUILD=$BUILD" >> "$GITHUB_ENV"
+          echo "BUILD: $BUILD"
+          xcodebuild archive -project BoothMonitor.xcodeproj -scheme BoothMonitor -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Monitor.xcarchive" \
+            DEVELOPMENT_TEAM="$TEAM_ID" CURRENT_PROJECT_VERSION="$BUILD" $VERSION_ARG CODE_SIGNING_ALLOWED=NO \
+            | tee ../archive.log | grep -E "error:|ARCHIVE (SUCCEEDED|FAILED)" || true
+          if grep -q "ARCHIVE FAILED\|: error:" ../archive.log || [ ! -d "$RUNNER_TEMP/Monitor.xcarchive" ]; then echo "::error::Archief bouwen mislukt"; exit 1; fi
+          APP=$(ls -d "$RUNNER_TEMP"/Monitor.xcarchive/Products/Applications/*.app | head -1)
+          codesign --force --sign - --entitlements BoothMonitor.entitlements "$APP"
+          codesign -d --entitlements - "$APP" 2>/dev/null | grep -q "aps-environment" && echo "Pushrechten staan in de app." || echo "::warning::Pushrechten niet gevonden"
+
+      - name: Ondertekenen en .ipa maken
+        if: env.SIGNED == 'true'
+        run: |
+          set -o pipefail
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOP
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>export</string>
+            <key>teamID</key><string>${TEAM_ID}</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>uploadSymbols</key><true/>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict>
+          </plist>
+          EOP
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Monitor.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates -authenticationKeyPath "$KEY_PATH" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID" \
+            | tee export.log | grep -E "error|EXPORT (SUCCEEDED|FAILED)" || true
+          IPA=$(ls "$RUNNER_TEMP"/export/*.ipa 2>/dev/null | head -1)
+          if [ -z "$IPA" ]; then echo "::error::Ondertekenen/exporteren mislukt"; exit 1; fi
+          echo "IPA=$IPA" >> "$GITHUB_ENV"
+
+      - name: Uploaden naar TestFlight
+        if: env.SIGNED == 'true' && github.event.inputs.upload == 'true' && env.HAS_APP == '1'
+        uses: apple-actions/upload-testflight-build@v5
+        with:
+          app-path: ${{ env.IPA }}
+          issuer-id: ${{ vars.APPSTORE_ISSUER_ID || secrets.APPSTORE_ISSUER_ID }}
+          api-key-id: ${{ vars.APPSTORE_API_KEY_ID || secrets.APPSTORE_API_KEY_ID }}
+          api-private-key: ${{ secrets.APPSTORE_API_PRIVATE_KEY }}
+          release-notes: ${{ github.event.inputs.notes }}
+          wait-for-processing: 'false'
+
+      - name: Logbestanden bewaren
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: monitor-logs
+          path: |
+            build.log
+            archive.log
+            export.log
+          retention-days: 7
