@@ -23,6 +23,19 @@ struct WiFiSettingsView: View {
             }
 
             Section {
+                Toggle(isOn: $keeper.enabled) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Automatisch verbinden met het booth-netwerk").bold()
+                        Text(keeper.enabled ? "Aan: na een stroomstoring of op een ander netwerk gaat de iPad terug naar \(keeper.configured ? keeper.ssid : "het booth-netwerk")."
+                                            : "Uit: de iPad blijft op het netwerk dat je zelf in Instellingen kiest.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            } footer: {
+                Text("Moet je even met een ander netwerk verbinden (bijv. de wifi van de locatie)? Zet dit dan eerst uit, anders zet de app de iPad binnen een paar minuten terug.")
+            }
+
+            Section {
                 HStack {
                     TextField("Netwerknaam", text: $ssid)
                         .textInputAutocapitalization(.never)
@@ -62,7 +75,6 @@ struct WiFiSettingsView: View {
             }
 
             Section {
-                Toggle("Automatisch opnieuw verbinden", isOn: $keeper.enabled)
                 Button("Nu verbinden") { keeper.joinNow() }
                     .disabled(!keeper.configured)
                 if keeper.configured {

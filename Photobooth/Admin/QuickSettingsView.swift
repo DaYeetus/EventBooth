@@ -9,6 +9,7 @@ struct QuickSettingsView: View {
     @EnvironmentObject var led: LEDController
     @EnvironmentObject var printer: PrintService
     @ObservedObject private var wifi = WiFiInfo.shared
+    @ObservedObject private var keeper = WiFiKeeper.shared
 
     var body: some View {
         Form {
@@ -51,13 +52,16 @@ struct QuickSettingsView: View {
                         Text(wifi.checked ? "niet verbonden" : "…").foregroundStyle(.secondary)
                     }
                 }
-                NavigationLink { WiFiSettingsView() } label: {
-                    HStack {
-                        Text("Automatisch verbinden met")
-                        Spacer()
-                        Text(WiFiKeeper.shared.configured ? WiFiKeeper.shared.ssid : "niet ingesteld").foregroundStyle(.secondary)
+                if keeper.configured {
+                    Toggle(isOn: $keeper.enabled) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Altijd verbinden met \(keeper.ssid)")
+                            Text(keeper.enabled ? "Zet uit als je even met een ander netwerk wilt verbinden" : "Uit: de iPad blijft op het netwerk dat je zelf kiest")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
                     }
                 }
+                NavigationLink(keeper.configured ? "Booth-wifi wijzigen" : "Booth-wifi instellen (automatisch verbinden)") { WiFiSettingsView() }
                 if wifi.needsPermission {
                     Button("Toegang geven (Instellingen › Photobooth › Locatie)") {
                         if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
