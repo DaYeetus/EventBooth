@@ -1,0 +1,64 @@
+name: SonnysMuziek
+options:
+  bundleIdPrefix: nl.eventvrienden
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+packages:
+  ZIPFoundation:
+    url: https://github.com/weichsel/ZIPFoundation
+    from: "0.9.19"
+targets:
+  SonnysMuziek:
+    type: application
+    platform: iOS
+    sources:
+      - Sources
+      - Resources
+    dependencies:
+      - package: ZIPFoundation
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: nl.eventvrienden.sonnysmuziek
+        PRODUCT_NAME: SonnysMuziek
+        TARGETED_DEVICE_FAMILY: "2"
+        INFOPLIST_FILE: Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        CODE_SIGN_STYLE: Automatic
+  SonnysMuziekTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies:
+      - target: SonnysMuziek
+      - package: ZIPFoundation
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: nl.eventvrienden.sonnysmuziek.tests
+  SonnysMuziekUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: SonnysMuziek
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: nl.eventvrienden.sonnysmuziek.uitests
+schemes:
+  SonnysMuziek:
+    build:
+      targets:
+        SonnysMuziek: all
+    test:
+      config: Debug
+      targets: [SonnysMuziekTests, SonnysMuziekUITests]
+    archive:
+      config: Release

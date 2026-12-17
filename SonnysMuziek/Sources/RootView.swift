@@ -1,0 +1,165 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+enum SidebarItem: Hashable {
+    case all
+    case setlist(UUID)
+}
+
+struct RootView: View {
+    @EnvironmentObject private var library: Library
+    @EnvironmentObject private var session: PlaySession
+    @EnvironmentObject private var importer: ImportCenter
+    @Environment(\.scenePhase) private var scenePhase
+
+    @State private var selection: SidebarItem? = .all
+    @State private var query = ""
+    @State private var columns = NavigationSplitViewVisibility.all
+    @State private var showImporter = false
+    @State private var showSettings = false
+
+    private static let importTypes: [UTType] = [.pdf, .zip, .folder] + [UTType(filenameExtension: "stl")].compactMap { $0 }
+
+    var body: some View {
+        ZStack {
+            NavigationSplitView(columnVisibility: $columns) {
+                SidebarView(selection: $selection, showSettings: $showSettings, startImport: { showImporter = true })
+                    .navigationSplitViewColumnWidth(min: 270, ideal: 310, max: 360)
+            } detail: {
+                NavigationStack { detail }
+            }
+            .navigationSplitViewStyle(.balanced)
+            .searchable(text: $query, placement: .sidebar, prompt: "Zoek in alle nummers")
+            .autocorrectionDisabled()
+            .accessibilityHidden(session.isActive)
+
+            // Als laag erbovenop in plaats van een apart scherm: de tv-koppeling moet zichtbaar blijven
+            if session.isActive {
+                PlayerView().transition(.opacity).zIndex(1)
+            }
+            if importer.busy { ImportProgress(progress: importer.progress).zIndex(2) }
+        }
+        .background(TVRegistrar().allowsHitTesting(false))
+        .animation(.easeOut(duration: 0.2), value: session.isActive)
+        .fileImporter(isPresented: $showImporter, allowedContentTypes: Self.importTypes, allowsMultipleSelection: true) { result in
+            if case .success(let urls) = result { importer.enqueue(urls) }
+        }
+        .sheet(isPresented: Binding(get: { importer.report != nil }, set: { if !$0 { finishReport() } })) {
+            ImportReportView().interactiveDismissDisabled(!(importer.report?.conflicts.isEmpty ?? true))
+        }
+        .sheet(isPresented: $showSettings) { SettingsView() }
+        .alert("Let op", isPresented: Binding(get: { library.saveError != nil }, set: { if !$0 { library.saveError = nil } })) {
+            Button("Oké") {}
+        } message: { Text(library.saveError ?? "") }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active { importer.scanDropFolder() }
+        }
+        #if DEBUG
+        .overlay(alignment: .bottomTrailing) { if Demo.showsTV { DemoTV() } }
+        #endif
+    }
+
+    private func finishReport() {
+        importer.report?.conflicts.forEach(library.discard)
+        importer.report = nil
+    }
+
+    @ViewBuilder private var detail: some View {
+        if !query.trimmingCharacters(in: .whitespaces).isEmpty {
+            SearchView(query: query, openSetlist: { selection = .setlist($0); query = "" })
+        } else {
+            switch selection {
+            case .setlist(let id) where library.setlist(id) != nil: SetlistView(id: id)
+            default: AllSongsView(startImport: { showImporter = true })
+            }
+        }
+    }
+}
+
+struct SidebarView: View {
+    @EnvironmentObject private var library: Library
+    @Binding var selection: SidebarItem?
+    @Binding var showSettings: Bool
+    var startImport: () -> Void
+
+    @State private var naming = false
+    @State private var renaming: UUID?
+    @State private var name = ""
+    @State private var deleting: Setlist?
+
+    var body: some View {
+        List(selection: $selection) {
+            Section {
+                Label("Alle nummers", systemImage: "music.note.list")
+                    .badge(library.songs.count)
+                    .tag(SidebarItem.all)
+            }
+            Section {
+                ForEach(library.setlists) { s in
+                    Text(s.name).badge(s.entries.count)
+                        .tag(SidebarItem.setlist(s.id))
+                        .swipeActions { Button("Verwijder", role: .destructive) { deleting = s }.tint(.red) }
+                        .contextMenu {
+                            Button("Naam wijzigen", systemImage: "pencil") { name = s.name; renaming = s.id; naming = true }
+                            Button("Dupliceren", systemImage: "plus.square.on.square") { library.duplicateSetlist(s.id) }
+                            Button("Verwijderen", systemImage: "trash", role: .destructive) { deleting = s }
+                        }
+                }
+                Button("Nieuwe setlist", systemImage: "plus") { name = ""; renaming = nil; naming = true }
+            } header: { Text("Setlists") }
+        }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Image("Logo").resizable().scaledToFit().frame(width: 130).accessibilityLabel("Sonny's Inc.")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Instellingen", systemImage: "gearshape") { showSettings = true }
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            Button(action: startImport) {
+                Label("Nummers importeren", systemImage: "square.and.arrow.down").frame(maxWidth: .infinity).padding(.vertical, 6)
+            }
+            .buttonStyle(.bordered).padding()
+        }
+        .alert(renaming == nil ? "Nieuwe setlist" : "Naam wijzigen", isPresented: $naming) {
+            TextField("Naam", text: $name)
+            Button("Annuleer", role: .cancel) {}
+            Button(renaming == nil ? "Maak aan" : "Bewaar") {
+                if let id = renaming {
+                    let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !n.isEmpty { library.editSetlist(id) { $0.name = n } }
+                } else { selection = .setlist(library.addSetlist(name)) }
+            }
+        }
+        .confirmationDialog("Setlist “\(deleting?.name ?? "")” verwijderen?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
+            Button("Verwijder setlist", role: .destructive) {
+                if let d = deleting {
+                    if selection == .setlist(d.id) { selection = .all }
+                    library.deleteSetlist(d.id)
+                }
+            }
+        } message: { Text("De nummers zelf blijven bewaard.") }
+    }
+}
+
+struct ImportProgress: View {
+    var progress: (done: Int, total: Int)
+    var body: some View {
+        VStack(spacing: 14) {
+            if progress.total > 0 {
+                ProgressView(value: Double(progress.done), total: Double(progress.total)).frame(width: 240)
+                Text("\(progress.done) van \(progress.total) bestanden").monospacedDigit()
+            } else {
+                ProgressView()
+                Text("Bestanden lezen…")
+            }
+        }
+        .padding(28)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.black.opacity(0.45))
+        .ignoresSafeArea()
+    }
+}

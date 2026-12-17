@@ -1,0 +1,242 @@
+import SwiftUI
+
+struct SongRow: View {
+    @EnvironmentObject private var library: Library
+    @AppStorage(Pref.notes) private var notesOn = true
+    var song: Song
+    var number: Int?
+    var snippet: String?
+    var showsSetlists = false
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 14) {
+            if let number {
+                Text("\(number)").monospacedDigit().foregroundStyle(.secondary).frame(minWidth: 28, alignment: .trailing)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(song.title).font(.title3.weight(.medium)).foregroundStyle(.primary)
+                if let snippet { Text(snippet).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
+                if notesOn && !song.note.isEmpty { Text(song.note).font(.subheadline).foregroundStyle(Color.accentColor).lineLimit(1) }
+                if showsSetlists {
+                    let names = library.setlistNames(for: song.id)
+                    if !names.isEmpty {
+                        Label(names.joined(separator: ", "), systemImage: "list.number").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 5)
+        .contentShape(Rectangle())
+    }
+}
+
+/// Acties op een nummer, overal hetzelfde
+struct SongActions: ViewModifier {
+    @EnvironmentObject private var library: Library
+    var song: Song
+    @State private var editing = false
+
+    func body(content: Content) -> some View {
+        content
+            .contextMenu {
+                Menu("Toevoegen aan setlist", systemImage: "text.badge.plus") {
+                    ForEach(library.setlists) { s in Button(s.name) { library.append([song.id], to: s.id) } }
+                    Button("Nieuwe setlist", systemImage: "plus") { library.addSetlist("Nieuwe setlist", songIDs: [song.id]) }
+                }
+                Button("Bewerken", systemImage: "pencil") { editing = true }
+            }
+            .sheet(isPresented: $editing) { SongEditView(song: song) }
+    }
+}
+
+struct AllSongsView: View {
+    @EnvironmentObject private var library: Library
+    var startImport: () -> Void
+
+    var body: some View {
+        List(Array(library.songs.enumerated()), id: \.element.id) { i, song in
+            Button {
+                PlaySession.shared.play(library.songs.map { SetlistEntry(songID: $0.id) }, at: i, name: nil)
+            } label: { SongRow(song: song, showsSetlists: true) }
+                .modifier(SongActions(song: song))
+        }
+        .listStyle(.plain)
+        .overlay {
+            if library.songs.isEmpty {
+                ContentUnavailableView {
+                    Label("Nog geen nummers", systemImage: "music.note")
+                } description: {
+                    Text("Importeer PDF's, een hele map of een zip. Je kunt ze ook met AirDrop naar deze iPad sturen.")
+                } actions: {
+                    Button("Nummers importeren", action: startImport).buttonStyle(.borderedProminent)
+                }
+            }
+        }
+        .navigationTitle("Alle nummers")
+    }
+}
+
+struct SearchView: View {
+    @EnvironmentObject private var library: Library
+    @AppStorage(Pref.notes) private var notesOn = true
+    var query: String
+    var openSetlist: (UUID) -> Void
+
+    var body: some View {
+        let hits = library.search(query, includeNotes: notesOn)
+        let lists = library.setlists.filter { Names.key($0.name).contains(Names.key(query)) }
+        List {
+            if !lists.isEmpty {
+                Section("Setlists") {
+                    ForEach(lists) { s in
+                        Button { openSetlist(s.id) } label: { Label(s.name, systemImage: "list.number") }
+                    }
+                }
+            }
+            if !hits.isEmpty {
+                Section("Nummers") {
+                    ForEach(hits) { hit in
+                        Button { PlaySession.shared.play([SetlistEntry(songID: hit.song.id)], at: 0, name: nil) } label: {
+                            SongRow(song: hit.song, snippet: hit.snippet, showsSetlists: true)
+                        }
+                        .modifier(SongActions(song: hit.song))
+                    }
+                }
+            }
+        }
+        .listStyle(.plain)
+        .overlay { if hits.isEmpty && lists.isEmpty { ContentUnavailableView.search(text: query) } }
+        .navigationTitle("Zoeken")
+    }
+}
+
+struct SetlistView: View {
+    @EnvironmentObject private var library: Library
+    var id: UUID
+    @State private var adding = false
+
+    var body: some View {
+        let list = library.setlist(id) ?? Setlist(name: "")
+        List {
+            ForEach(Array(list.entries.enumerated()), id: \.element.id) { i, entry in
+                if let song = library.song(entry.songID) {
+                    Button { PlaySession.shared.play(list.entries, at: i, name: list.name) } label: { SongRow(song: song, number: i + 1) }
+                        .modifier(SongActions(song: song))
+                }
+            }
+            .onMove { from, to in library.editSetlist(id) { $0.entries.move(fromOffsets: from, toOffset: to) } }
+            .onDelete { idx in library.editSetlist(id) { $0.entries.remove(atOffsets: idx) } }
+        }
+        .listStyle(.plain)
+        .overlay {
+            if list.entries.isEmpty {
+                ContentUnavailableView {
+                    Label("Lege setlist", systemImage: "list.number")
+                } description: { Text("Kies nummers in de volgorde waarin jullie ze spelen.") } actions: {
+                    Button("Nummers toevoegen") { adding = true }.buttonStyle(.borderedProminent)
+                }
+            }
+        }
+        .navigationTitle(list.name)
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if !list.entries.isEmpty { EditButton() }
+                Button("Nummers toevoegen", systemImage: "plus") { adding = true }
+                Button { PlaySession.shared.play(list.entries, at: 0, name: list.name) } label: { Label("Spelen", systemImage: "play.fill") }
+                    .disabled(list.entries.isEmpty)
+            }
+        }
+        .sheet(isPresented: $adding) { AddSongsView(setlistID: id) }
+    }
+}
+
+struct AddSongsView: View {
+    @EnvironmentObject private var library: Library
+    @Environment(\.dismiss) private var dismiss
+    var setlistID: UUID
+    @State private var query = ""
+    @State private var picked: [UUID] = []
+
+    var body: some View {
+        let present = Set(library.setlist(setlistID)?.entries.map(\.songID) ?? [])
+        NavigationStack {
+            List(library.search(query, includeNotes: false)) { hit in
+                Button {
+                    if let i = picked.firstIndex(of: hit.id) { picked.remove(at: i) } else { picked.append(hit.id) }
+                } label: {
+                    HStack {
+                        Group {
+                            if let i = picked.firstIndex(of: hit.id) {
+                                Text("\(i + 1)").font(.headline).foregroundStyle(.black).frame(width: 30, height: 30).background(Color.accentColor, in: Circle())
+                            } else { Image(systemName: "circle").font(.title2).foregroundStyle(.secondary) }
+                        }.frame(width: 36)
+                        SongRow(song: hit.song, snippet: hit.snippet)
+                        if present.contains(hit.id) { Text("Staat er al in").font(.subheadline).foregroundStyle(.secondary) }
+                    }
+                }
+                .accessibilityAddTraits(picked.contains(hit.id) ? .isSelected : [])
+            }
+            .listStyle(.plain)
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Zoek een nummer")
+            .autocorrectionDisabled()
+            .navigationTitle("Nummers toevoegen")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Annuleer") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(picked.isEmpty ? "Voeg toe" : "Voeg \(picked.count) toe") { library.append(picked, to: setlistID); dismiss() }
+                        .disabled(picked.isEmpty)
+                }
+            }
+        }
+    }
+}
+
+struct SongEditView: View {
+    @EnvironmentObject private var library: Library
+    @EnvironmentObject private var session: PlaySession
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage(Pref.notes) private var notesOn = true
+    @AppStorage(Pref.drawing) private var drawingOn = true
+    var song: Song
+    @State private var title = ""
+    @State private var note = ""
+    @State private var hasDrawings = false
+    @State private var confirmDelete = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Titel") { TextField("Titel", text: $title) }
+                if notesOn {
+                    Section("Notitie") {
+                        TextField("Bijv. toonsoort, capo of wie er begint", text: $note, axis: .vertical).lineLimit(2...6)
+                    }
+                }
+                if drawingOn && hasDrawings {
+                    Section {
+                        Button("Wis alle tekeningen", role: .destructive) {
+                            library.clearDrawings(song.id); hasDrawings = false; session.reload()
+                        }
+                    }
+                }
+                if !session.isActive {
+                    Section { Button("Verwijder nummer", role: .destructive) { confirmDelete = true } }
+                }
+            }
+            .navigationTitle("Nummer bewerken")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Annuleer") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Bewaar") { library.update(song.id, title: title, note: note); dismiss() }
+                }
+            }
+            .confirmationDialog("“\(song.title)” verwijderen?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Verwijder nummer", role: .destructive) { dismiss(); library.delete(song.id) }
+            } message: { Text("Het nummer verdwijnt ook uit alle setlists. Dit kan niet ongedaan worden gemaakt.") }
+        }
+        .onAppear { title = song.title; note = song.note; hasDrawings = library.hasDrawings(song.id) }
+    }
+}

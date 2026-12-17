@@ -1,0 +1,163 @@
+# iPad-app "Sonny's Muziek Text" (songteksten en setlists voor de band).
+# - Bij elke wijziging in SonnysMuziek/ wordt de app gebouwd en getest op een gesimuleerde iPad.
+# - Handmatig starten (Actions › "Sonny's Muziek Text (iPad)" › Run workflow) zet een ondertekende build in TestFlight.
+# Gebruikt dezelfde Apple-gegevens als "iPad naar TestFlight" en Booth Monitor.
+name: Sonny's Muziek Text (iPad)
+
+on:
+  push:
+    paths: ['SonnysMuziek/**', '.github/workflows/sonnys-muziek.yml']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Versienummer (bijv. 1.1). Leeg = zoals in het project.'
+        required: false
+        default: ''
+      notes:
+        description: 'Wat is er nieuw? (komt bij de TestFlight-build)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: github.event_name == 'push'
+    runs-on: xcode-27      # iOS 27 SDK: nodig voor het eigen beeld op de tv vanaf iPadOS 27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: XcodeGen en project
+        working-directory: SonnysMuziek
+        run: |
+          xcodebuild -version
+          curl -fsSL --retry 3 --max-time 120 -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip
+          unzip -q -o "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xg"
+          "$(find "$RUNNER_TEMP/xg" -type f -name xcodegen -perm -u+x | head -1)" generate
+      - name: Bouwen voor een echte iPad (zonder ondertekenen)
+        working-directory: SonnysMuziek
+        run: |
+          xcodebuild build -project SonnysMuziek.xcodeproj -scheme SonnysMuziek -configuration Release \
+            -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO > ../build.log 2>&1 || true
+          grep -E "(error|warning): |BUILD (SUCCEEDED|FAILED)" ../build.log | sort -u | head -60
+          grep -q "BUILD SUCCEEDED" ../build.log
+      - name: Testen op een gesimuleerde iPad
+        working-directory: SonnysMuziek
+        run: |
+          xcrun simctl list devices available | grep -i ipad
+          ID=$(xcrun simctl list devices available | grep "iPad Pro" | grep -oE '[0-9A-F-]{36}' | head -1)
+          [ -n "$ID" ] || ID=$(xcrun simctl list devices available | grep iPad | grep -oE '[0-9A-F-]{36}' | head -1)
+          xcodebuild test -project SonnysMuziek.xcodeproj -scheme SonnysMuziek -destination "id=$ID" \
+            -resultBundlePath "$RUNNER_TEMP/t.xcresult" > ../test.log 2>&1 && OK=1 || OK=0
+          grep -E "error: |Test Case .*(passed|failed)|TEST (SUCCEEDED|FAILED)" ../test.log | sort -u | head -60
+          mkdir -p ../shots && xcrun xcresulttool export attachments --path "$RUNNER_TEMP/t.xcresult" --output-path ../shots || true
+          [ "$OK" = 1 ]
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sonnys-test
+          path: |
+            build.log
+            test.log
+            shots
+          retention-days: 7
+
+  testflight:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      TEAM_ID: ${{ vars.APPLE_TEAM_ID || secrets.APPLE_TEAM_ID }}
+      ISSUER_ID: ${{ vars.APPSTORE_ISSUER_ID || secrets.APPSTORE_ISSUER_ID }}
+      KEY_ID: ${{ vars.APPSTORE_API_KEY_ID || secrets.APPSTORE_API_KEY_ID }}
+      BUNDLE_ID: nl.eventvrienden.sonnysmuziek
+    steps:
+      - uses: actions/checkout@v4
+      - name: XcodeGen en project
+        working-directory: SonnysMuziek
+        run: |
+          xcodebuild -version
+          curl -fsSL --retry 3 --max-time 120 -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip
+          unzip -q -o "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xg"
+          "$(find "$RUNNER_TEMP/xg" -type f -name xcodegen -perm -u+x | head -1)" generate
+      - name: API-sleutel klaarzetten
+        env:
+          P8: ${{ secrets.APPSTORE_API_PRIVATE_KEY }}
+        run: |
+          for v in TEAM_ID ISSUER_ID KEY_ID; do echo "$v=$(printf '%s' "${!v}" | tr -d '[:space:]')" >> "$GITHUB_ENV"; done
+          KEY_ID=$(printf '%s' "$KEY_ID" | tr -d '[:space:]')
+          mkdir -p "$RUNNER_TEMP/keys"
+          printf '%s\n' "$P8" > "$RUNNER_TEMP/keys/AuthKey_${KEY_ID}.p8"
+          echo "KEY_PATH=$RUNNER_TEMP/keys/AuthKey_${KEY_ID}.p8" >> "$GITHUB_ENV"
+      - name: Controleren of de app bij Apple bestaat
+        run: |
+          pip3 install --quiet --break-system-packages pyjwt cryptography 2>/dev/null || pip3 install --quiet pyjwt cryptography
+          python3 - <<'PY'
+          import os, time, json, urllib.request, urllib.error, jwt
+          tok = jwt.encode({"iss": os.environ["ISSUER_ID"], "iat": int(time.time()), "exp": int(time.time()) + 600, "aud": "appstoreconnect-v1"},
+                           open(os.environ["KEY_PATH"]).read(), algorithm="ES256", headers={"kid": os.environ["KEY_ID"], "typ": "JWT"})
+          bid = os.environ["BUNDLE_ID"]
+          r = urllib.request.Request("https://api.appstoreconnect.apple.com/v1/apps?filter[bundleId]=" + bid, headers={"Authorization": "Bearer " + tok})
+          try:
+              with urllib.request.urlopen(r) as f: apps = json.load(f)["data"]
+          except urllib.error.HTTPError as e:
+              print(f"::error::App Store Connect gaf {e.code}: {e.read().decode()[:300]}"); raise SystemExit(1)
+          exact = [a for a in apps if a["attributes"]["bundleId"] == bid]
+          if not exact:
+              print(f"::error::Er is nog geen app met bundle-ID {bid} in App Store Connect. Maak die aan en start deze workflow opnieuw."); raise SystemExit(1)
+          print("App gevonden:", exact[0]["attributes"]["name"])
+          PY
+      - name: Archief bouwen
+        working-directory: SonnysMuziek
+        env:
+          VERSION: ${{ github.event.inputs.version }}
+        run: |
+          xcodebuild archive -project SonnysMuziek.xcodeproj -scheme SonnysMuziek -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/S.xcarchive" \
+            DEVELOPMENT_TEAM="$TEAM_ID" CURRENT_PROJECT_VERSION="${{ github.run_number }}" ${VERSION:+"MARKETING_VERSION=$VERSION"} \
+            CODE_SIGNING_ALLOWED=NO > ../archive.log 2>&1 || true
+          grep -E "error: |ARCHIVE (SUCCEEDED|FAILED)" ../archive.log | sort -u || true
+          grep -q "ARCHIVE SUCCEEDED" ../archive.log
+      - name: Ondertekenen en .ipa maken
+        run: |
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOP
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>export</string>
+            <key>teamID</key><string>${TEAM_ID}</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>uploadSymbols</key><true/>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict>
+          </plist>
+          EOP
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/S.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates -authenticationKeyPath "$KEY_PATH" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID" \
+            > export.log 2>&1 || true
+          grep -E "error|EXPORT (SUCCEEDED|FAILED)" export.log || true
+          IPA=$(ls "$RUNNER_TEMP"/export/*.ipa 2>/dev/null | head -1)
+          if [ -z "$IPA" ]; then echo "::error::Ondertekenen/exporteren mislukt"; exit 1; fi
+          echo "IPA=$IPA" >> "$GITHUB_ENV"
+      - name: Uploaden naar TestFlight
+        uses: apple-actions/upload-testflight-build@v5
+        with:
+          app-path: ${{ env.IPA }}
+          issuer-id: ${{ env.ISSUER_ID }}
+          api-key-id: ${{ env.KEY_ID }}
+          api-private-key: ${{ secrets.APPSTORE_API_PRIVATE_KEY }}
+          release-notes: ${{ github.event.inputs.notes }}
+          wait-for-processing: 'false'
+      - if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: sonnys-testflight-logs
+          path: |
+            archive.log
+            export.log
+          retention-days: 7
