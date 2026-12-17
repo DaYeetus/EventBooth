@@ -43,7 +43,7 @@ struct DeviceDetailView: View {
                             VStack(alignment: .leading) {
                                 Text("Nog op de rol").font(.caption).foregroundStyle(.secondary)
                                 Text("\(r)").font(.system(size: 44, weight: .bold, design: .rounded))
-                                    .foregroundStyle(r <= 20 ? Color.pbBad : (r <= 60 ? Color.pbWarn : .primary))
+                                    .foregroundStyle(r <= 50 ? Color.pbBad : (r <= 100 ? Color.pbWarn : .primary))
                                 Text("prints").font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()

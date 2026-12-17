@@ -143,7 +143,7 @@ struct DeviceRow: View {
                     }
                     if let p = d.printer, let r = p.remaining {
                         Label("nog \(r)", systemImage: "printer.fill")
-                            .foregroundStyle(r <= 20 ? Color.pbBad : (r <= 60 ? Color.pbWarn : .secondary))
+                            .foregroundStyle(r <= 50 ? Color.pbBad : (r <= 100 ? Color.pbWarn : .secondary))
                     }
                     if let o = d.owner, d.shared {
                         Label(o, systemImage: "person.2.fill").foregroundStyle(.secondary)

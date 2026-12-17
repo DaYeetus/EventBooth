@@ -100,7 +100,7 @@ struct PrinterHealth: Equatable {
             case 13: add("printer_other", "error", "Systeemfout in de printer")
             default: if wcmSeverity != 0 { add("printer_other", "error", "Printer meldt: \(wcmText)") }
             }
-            if let n = mediaRemaining, n <= 20, out.isEmpty {
+            if let n = mediaRemaining, n <= 50, out.isEmpty {
                 add("printer_paper_low", "warning", "Nog \(n) prints op de rol")
             }
             return out
@@ -114,7 +114,7 @@ struct PrinterHealth: Equatable {
         if m.contains("ribbon error") || m.contains("data error") || m.contains("head") && m.contains("error") {
             add("printer_other", "error", "Printer meldt: \(message)")
         }
-        if let n = remaining, n <= 20, !out.contains(where: { $0.code == "printer_paper_out" }) {
+        if let n = remaining, n <= 50, !out.contains(where: { $0.code == "printer_paper_out" }) {
             add("printer_paper_low", "warning", n == 0 ? "Printpapier op" : "Nog \(n) prints op de rol")
         }
         return out
