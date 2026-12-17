@@ -6,11 +6,13 @@ struct PlayerView: View {
     @EnvironmentObject private var session: PlaySession
     @AppStorage(Pref.notes) private var notesOn = true
     @AppStorage(Pref.drawing) private var drawingOn = true
+    @Environment(\.horizontalSizeClass) private var width
     @State private var bars = true
     @State private var searching = false
     @State private var showList = false
     @State private var editing = false
 
+    private var compact: Bool { width == .compact }
     private var song: Song? { session.currentSongID.flatMap(library.song) }
 
     var body: some View {
@@ -28,6 +30,7 @@ struct PlayerView: View {
             if bars { bottomBar }
         }
         .background(Color.black.ignoresSafeArea())
+        .ignoresSafeArea(.keyboard)      // toetsenbord mag de tekst (en dus de tv) niet verschuiven
         .statusBarHidden(!bars)
         .sheet(isPresented: $searching) { QuickSearchView() }
         .sheet(isPresented: $editing) { if let song { SongEditView(song: song) } }
@@ -76,21 +79,30 @@ struct PlayerView: View {
         HStack(spacing: 6) {
             icon("xmark", "Sluiten") { session.close() }
             VStack(alignment: .leading, spacing: 1) {
-                Text(song?.title ?? "").font(.title2.bold()).lineLimit(1).accessibilityIdentifier("huidigNummer")
-                Text(subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                Text(song?.title ?? "").font(compact ? .headline : .title2.bold()).lineLimit(1).accessibilityIdentifier("huidigNummer")
+                Text(subtitle).font(compact ? .caption : .subheadline).foregroundStyle(.secondary).lineLimit(1)
             }
-            .padding(.leading, 6)
+            .padding(.leading, compact ? 0 : 6)
             Spacer(minLength: 8)
             if session.tvAspect != nil {
-                Image(systemName: "tv.fill").foregroundStyle(.green).frame(width: 40).accessibilityLabel("Tv aangesloten")
+                Image(systemName: "tv.fill").foregroundStyle(.green).frame(width: compact ? 24 : 40).accessibilityLabel("Tv aangesloten")
             }
             icon("magnifyingglass", "Nummer zoeken") { searching = true }
             if session.entries.count > 1 {
                 icon("list.number", "Alle nummers in deze lijst") { showList = true }
                     .popover(isPresented: $showList) { JumpList(close: { showList = false }) }
             }
-            if notesOn { icon("note.text", "Notitie en titel bewerken") { editing = true } }
-            if drawingOn {
+            if compact && session.drawingMode {
+                icon("checkmark.circle.fill", "Klaar met tekenen", active: true) { session.drawingMode = false }
+            } else if compact && (notesOn || drawingOn) {
+                Menu {
+                    if notesOn { Button("Notitie en titel bewerken", systemImage: "note.text") { editing = true } }
+                    if drawingOn { Button("Tekenen", systemImage: "pencil.tip.crop.circle") { session.drawingMode = true } }
+                } label: { Image(systemName: "ellipsis.circle").font(.title2).frame(width: 44, height: 48).foregroundStyle(.white) }
+                .accessibilityLabel("Meer")
+            }
+            if notesOn && !compact { icon("note.text", "Notitie en titel bewerken") { editing = true } }
+            if drawingOn && !compact {
                 icon(session.drawingMode ? "pencil.tip.crop.circle.fill" : "pencil.tip.crop.circle", session.drawingMode ? "Klaar met tekenen" : "Tekenen",
                      active: session.drawingMode) { session.drawingMode.toggle() }
             }
@@ -101,12 +113,14 @@ struct PlayerView: View {
     private var subtitle: String {
         if session.detour != nil { return "Tussendoor" }
         let place = session.entries.count > 1 ? "\(session.index + 1) van \(session.entries.count)" : nil
+        // Op de iPhone is er onderin geen plek voor de titel van het volgende nummer
+        if compact, let next = session.nextID { return (place.map { $0 + " · " } ?? "") + "hierna: " + title(next) }
         return [session.listName, place].compactMap { $0 }.joined(separator: " · ")
     }
 
     private func icon(_ name: String, _ label: String, active: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: name).font(.title2).frame(width: 52, height: 48)
+            Image(systemName: name).font(.title2).frame(width: compact ? 44 : 52, height: 48)
                 .foregroundStyle(active ? Color.accentColor : .white).contentShape(Rectangle())
         }
         .accessibilityLabel(label)
@@ -123,15 +137,15 @@ struct PlayerView: View {
                 }
             } else {
                 big(disabled: session.previousID == nil, action: session.previous) {
-                    HStack { Image(systemName: "chevron.left"); Text(title(session.previousID)).lineLimit(1); Spacer(minLength: 0) }
+                    HStack { Image(systemName: "chevron.left"); if !compact { Text(title(session.previousID)).lineLimit(1); Spacer(minLength: 0) } }
                 }
                 .accessibilityLabel("Vorig nummer")
             }
-            big(width: 76, action: { session.scroll.send(-1) }) { Image(systemName: "chevron.up") }.accessibilityLabel("Omhoog")
-            big(width: 76, action: { session.scroll.send(1) }) { Image(systemName: "chevron.down") }.accessibilityLabel("Omlaag")
+            big(width: compact ? nil : 76, action: { session.scroll.send(-1) }) { Image(systemName: "chevron.up") }.accessibilityLabel("Omhoog")
+            big(width: compact ? nil : 76, action: { session.scroll.send(1) }) { Image(systemName: "chevron.down") }.accessibilityLabel("Omlaag")
             if session.detour == nil {
                 big(disabled: session.nextID == nil, action: session.next) {
-                    HStack { Spacer(minLength: 0); Text(title(session.nextID)).lineLimit(1); Image(systemName: "chevron.right") }
+                    HStack { if !compact { Spacer(minLength: 0); Text(title(session.nextID)).lineLimit(1) }; Image(systemName: "chevron.right") }
                 }
                 .accessibilityLabel("Volgend nummer")
             }
@@ -145,7 +159,7 @@ struct PlayerView: View {
     private func big(width: CGFloat? = nil, disabled: Bool = false, action: @escaping () -> Void, @ViewBuilder label: () -> some View) -> some View {
         Button(action: action) {
             label().padding(.horizontal, 16)
-                .frame(maxWidth: width ?? .infinity, minHeight: 60)
+                .frame(maxWidth: width ?? .infinity, minHeight: compact ? 50 : 60)
                 .background(Color.white.opacity(0.13), in: RoundedRectangle(cornerRadius: 14))
                 .foregroundStyle(.white)
                 .contentShape(Rectangle())
@@ -173,7 +187,7 @@ private struct JumpList: View {
             .listStyle(.plain)
             .onAppear { proxy.scrollTo(session.index, anchor: .center) }
         }
-        .frame(minWidth: 380, idealWidth: 420, minHeight: 500, idealHeight: 700)
+        .frame(idealWidth: 420, idealHeight: 700)
     }
 }
 

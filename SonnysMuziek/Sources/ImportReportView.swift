@@ -3,6 +3,7 @@ import SwiftUI
 struct ImportReportView: View {
     @EnvironmentObject private var library: Library
     @EnvironmentObject private var importer: ImportCenter
+    @Environment(\.horizontalSizeClass) private var width
 
     var body: some View {
         let r = importer.report ?? ImportReport()
@@ -16,16 +17,19 @@ struct ImportReportView: View {
                 if !r.conflicts.isEmpty {
                     Section {
                         ForEach(r.conflicts) { c in
-                            HStack {
+                            let row = width == .compact ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+                            row {
                                 VStack(alignment: .leading) {
                                     Text(c.title).font(.headline)
                                     if let old = library.song(c.existing) {
                                         Text("Nu \(pages(old.pageCount)), nieuw \(pages(c.pageCount))").font(.subheadline).foregroundStyle(.secondary)
                                     }
                                 }
-                                Spacer()
-                                Button("Vervang") { library.replace(with: c); resolve(c) }
-                                Button("Bewaar beide") { library.keepBoth(c); resolve(c) }
+                                if width != .compact { Spacer() }
+                                HStack {
+                                    Button("Vervang") { library.replace(with: c); resolve(c) }
+                                    Button("Bewaar beide") { library.keepBoth(c); resolve(c) }
+                                }
                             }
                             .buttonStyle(.bordered)
                         }
@@ -43,7 +47,7 @@ struct ImportReportView: View {
                 names("Niet gelukt (beschadigd of beveiligd met een wachtwoord)", r.failed)
                 names("Geen PDF, overgeslagen", r.unsupported)
                 names("Dubbel, overgeslagen", r.duplicates)
-                names("Toegevoegd", r.added)
+                names("Toegevoegd", r.added.sorted { $0.localizedStandardCompare($1) == .orderedAscending })
             }
             .navigationTitle("Import klaar").navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -55,7 +55,7 @@ struct SettingsView: View {
                     }
                     if let backupError { Text("Back-up maken is niet gelukt: \(backupError)").foregroundStyle(.red) }
                 } header: { Text("Back-up") } footer: {
-                    Text("Een zip met alle nummers en setlists, ook te importeren op een andere iPad. Notities en tekeningen zitten er niet in.")
+                    Text("Een zip met alle nummers en setlists, ook te importeren op een andere iPad of iPhone. Notities en tekeningen zitten er niet in.")
                 }
 
                 Section {

@@ -1,5 +1,5 @@
 # iPad-app "Sonny's Muziek Text" (songteksten en setlists voor de band).
-# - Bij elke wijziging in SonnysMuziek/ wordt de app gebouwd en getest op een gesimuleerde iPad.
+# - Bij elke wijziging in SonnysMuziek/ wordt de app gebouwd en getest op een gesimuleerde iPad en iPhone.
 # - Handmatig starten (Actions › "Sonny's Muziek Text (iPad)" › Run workflow) zet een ondertekende build in TestFlight.
 # Gebruikt dezelfde Apple-gegevens als "iPad naar TestFlight" en Booth Monitor.
 name: Sonny's Muziek Text (iPad)
@@ -42,23 +42,29 @@ jobs:
             -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO > ../build.log 2>&1 || true
           grep -E "(error|warning): |BUILD (SUCCEEDED|FAILED)" ../build.log | sort -u | head -60
           grep -q "BUILD SUCCEEDED" ../build.log
-      - name: Testen op een gesimuleerde iPad
+      - name: Testen op een gesimuleerde iPad en iPhone
         working-directory: SonnysMuziek
         run: |
-          xcrun simctl list devices available | grep -i ipad
-          ID=$(xcrun simctl list devices available | grep "iPad Pro" | grep -oE '[0-9A-F-]{36}' | head -1)
-          [ -n "$ID" ] || ID=$(xcrun simctl list devices available | grep iPad | grep -oE '[0-9A-F-]{36}' | head -1)
-          xcrun simctl bootstatus "$ID" -b > /dev/null      # eerst helemaal opstarten, anders duurt de eerste test te lang
-          xcodebuild test -retry-tests-on-failure -test-iterations 2 -project SonnysMuziek.xcodeproj -scheme SonnysMuziek -destination "id=$ID" \
-            -resultBundlePath "$RUNNER_TEMP/t.xcresult" > ../test.log 2>&1 && OK=1 || OK=0
+          OK=1; : > ../test.log
+          run() {   # soort, naam van het resultaat, extra opties
+            ID=$(xcrun simctl list devices available | grep "$1" | grep -oE '[0-9A-F-]{36}' | head -1)
+            xcrun simctl bootstatus "$ID" -b > /dev/null      # eerst helemaal opstarten, anders duurt de eerste test te lang
+            xcodebuild test -retry-tests-on-failure -test-iterations 2 -project SonnysMuziek.xcodeproj -scheme SonnysMuziek \
+              -destination "id=$ID" -resultBundlePath "$RUNNER_TEMP/$2.xcresult" "${@:3}" >> ../test.log 2>&1 || OK=0
+            xcrun simctl shutdown "$ID" || true
+            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$2.xcresult" --output-path "../shots/$2" || true
+          }
+          mkdir -p ../shots
+          run "iPad Pro" ipad -skip-testing:SonnysMuziekUITests/ScreenTests/testPhone
+          run "iPhone 17 Pro (" iphone -only-testing:SonnysMuziekUITests/ScreenTests/testPhone
           grep -E "error: |Test Case .*(passed|failed)|TEST (SUCCEEDED|FAILED)" ../test.log | sort -u | head -60
-          mkdir -p ../shots && xcrun xcresulttool export attachments --path "$RUNNER_TEMP/t.xcresult" --output-path ../shots || true
           # Verkleinde schermafbeeldingen in het log, zodat ze ook zonder download te bekijken zijn
           python3 - <<'PY'
-          import json, subprocess, base64
-          for t in json.load(open("../shots/manifest.json")):
+          import json, subprocess, base64, glob, os
+          for m in glob.glob("../shots/*/manifest.json"):
+            for t in json.load(open(m)):
               for a in t["attachments"]:
-                  f = "../shots/" + a["exportedFileName"]
+                  f = os.path.join(os.path.dirname(m), a["exportedFileName"])
                   if not f.endswith((".png", ".jpg", ".jpeg", ".heic")): continue
                   subprocess.run(["sips", "-Z", "1000", "-s", "format", "jpeg", "-s", "formatOptions", "45", f, "--out", "/tmp/s.jpg"], capture_output=True)
                   b = base64.b64encode(open("/tmp/s.jpg", "rb").read()).decode()

@@ -67,7 +67,7 @@ struct AllSongsView: View {
                 ContentUnavailableView {
                     Label("Nog geen nummers", systemImage: "music.note")
                 } description: {
-                    Text("Importeer PDF's, een hele map of een zip. Je kunt ze ook met AirDrop naar deze iPad sturen.")
+                    Text("Importeer PDF's, een hele map of een zip. Je kunt ze ook met AirDrop naar dit apparaat sturen.")
                 } actions: {
                     Button("Nummers importeren", action: startImport).buttonStyle(.borderedProminent)
                 }

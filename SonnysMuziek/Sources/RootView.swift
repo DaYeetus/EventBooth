@@ -12,9 +12,11 @@ struct RootView: View {
     @EnvironmentObject private var importer: ImportCenter
     @Environment(\.scenePhase) private var scenePhase
 
-    @State private var selection: SidebarItem? = .all
+    /// Op de iPhone begin je in het overzicht, op de iPad staat "Alle nummers" er meteen naast
+    @State private var selection: SidebarItem? = UIDevice.current.userInterfaceIdiom == .phone ? nil : .all
     @State private var query = ""
     @State private var columns = NavigationSplitViewVisibility.all
+    @State private var compactColumn = NavigationSplitViewColumn.sidebar
     @State private var showImporter = false
     @State private var showSettings = false
 
@@ -22,8 +24,8 @@ struct RootView: View {
 
     var body: some View {
         ZStack {
-            NavigationSplitView(columnVisibility: $columns) {
-                SidebarView(selection: $selection, showSettings: $showSettings, startImport: { showImporter = true })
+            NavigationSplitView(columnVisibility: $columns, preferredCompactColumn: $compactColumn) {
+                SidebarView(selection: $selection, query: $query, showSettings: $showSettings, startImport: { showImporter = true })
                     .navigationSplitViewColumnWidth(min: 270, ideal: 310, max: 360)
             } detail: {
                 NavigationStack { detail }
@@ -78,7 +80,9 @@ struct RootView: View {
 
 struct SidebarView: View {
     @EnvironmentObject private var library: Library
+    @Environment(\.horizontalSizeClass) private var width
     @Binding var selection: SidebarItem?
+    @Binding var query: String
     @Binding var showSettings: Bool
     var startImport: () -> Void
 
@@ -88,6 +92,25 @@ struct SidebarView: View {
     @State private var deleting: Setlist?
 
     var body: some View {
+        Group {
+            // Op de iPhone is er geen tweede kolom, dus daar komen de zoekresultaten hier
+            if width == .compact && !query.trimmingCharacters(in: .whitespaces).isEmpty {
+                SearchView(query: query, openSetlist: { query = ""; selection = .setlist($0) })
+            } else { list }
+        }
+        .navigationTitle(width == .compact ? "Overzicht" : "")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Image("Logo").resizable().scaledToFit().frame(width: 130).accessibilityLabel("Sonny's Inc.")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Instellingen", systemImage: "gearshape") { showSettings = true }
+            }
+        }
+    }
+
+    private var list: some View {
         List(selection: $selection) {
             Section {
                 Label("Alle nummers", systemImage: "music.note.list")
@@ -107,15 +130,6 @@ struct SidebarView: View {
                 }
                 Button("Nieuwe setlist", systemImage: "plus") { name = ""; renaming = nil; naming = true }
             } header: { Text("Setlists") }
-        }
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                Image("Logo").resizable().scaledToFit().frame(width: 130).accessibilityLabel("Sonny's Inc.")
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("Instellingen", systemImage: "gearshape") { showSettings = true }
-            }
         }
         .safeAreaInset(edge: .bottom) {
             Button(action: startImport) {

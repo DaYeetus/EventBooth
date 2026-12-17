@@ -17,7 +17,9 @@ final class ScreenTests: XCTestCase {
     private func shot(_ name: String) {
         let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a)
     }
-    private var current: String { app.staticTexts["huidigNummer"].label }
+    private func row(_ title: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+    }
     private func expect(_ title: String, line: UInt = #line) {
         let p = NSPredicate(format: "label == %@", title)
         XCTAssertEqual(XCTWaiter().wait(for: [expectation(for: p, evaluatedWith: app.staticTexts["huidigNummer"])], timeout: 8), .completed, line: line)
@@ -38,12 +40,12 @@ final class ScreenTests: XCTestCase {
         app.buttons["Nummer zoeken"].tap()
         let field = app.textFields["Zoek in alle nummers"]
         XCTAssertTrue(field.waitForExistence(timeout: 5)); field.typeText("regen"); sleep(1); shot("06 zoeken tijdens spelen")
-        app.staticTexts["Gitaar in de Regen"].firstMatch.tap(); expect("Gitaar in de Regen"); sleep(1); shot("07 tussendoor")
+        row("Gitaar in de Regen").tap(); expect("Gitaar in de Regen"); sleep(1); shot("07 tussendoor")
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Terug naar Café'")).firstMatch.tap(); expect("Café de Hoek")
         app.buttons["Sluiten"].tap()
         let s = app.searchFields.firstMatch; XCTAssertTrue(s.waitForExistence(timeout: 5))
         s.tap(); s.typeText("blad 2"); sleep(1); shot("08 zoeken in tekst")
-        XCTAssertTrue(app.staticTexts["Brug naar Huis"].exists)
+        XCTAssertTrue(row("Brug naar Huis").exists)
     }
 
     func testTVFollowsAndDrawing() {
@@ -69,5 +71,24 @@ final class ScreenTests: XCTestCase {
         app.buttons["Klaar"].tap()
         app.buttons["Spelen"].tap(); expect("Havenlicht"); sleep(1); shot("17 tekenen uit")
         XCTAssertFalse(app.buttons["Tekenen"].exists)
+    }
+
+    func testPhone() {
+        launch()
+        sleep(1); shot("20 iphone overzicht")
+        let s = app.searchFields.firstMatch
+        XCTAssertTrue(s.waitForExistence(timeout: 5)); s.tap(); s.typeText("hoek"); sleep(1); shot("21 iphone zoeken")
+        row("Café de Hoek").tap(); expect("Café de Hoek"); app.buttons["Sluiten"].tap()
+        s.buttons.firstMatch.tap()
+        for name in ["Annuleer", "Cancel", "Sluit", "Close", "close"] where app.buttons[name].exists { app.buttons[name].tap(); break }
+        app.staticTexts["Zaterdag Feestzaal"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Spelen"].waitForExistence(timeout: 5)); shot("22 iphone setlist")
+        app.buttons["Spelen"].tap(); expect("Havenlicht"); sleep(1); shot("23 iphone spelen")
+        app.buttons["Volgend nummer"].tap(); expect("Café de Hoek")
+        app.buttons["Omlaag"].tap(); sleep(1); shot("24 iphone gescrold")
+        app.buttons["Meer"].tap(); app.buttons["Tekenen"].tap(); sleep(1); shot("25 iphone tekenen")
+        app.buttons["Klaar met tekenen"].tap()
+        XCUIDevice.shared.orientation = .landscapeLeft; sleep(2); shot("26 iphone liggend")
+        XCUIDevice.shared.orientation = .portrait
     }
 }

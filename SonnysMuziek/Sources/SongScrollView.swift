@@ -34,6 +34,7 @@ final class SongScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
     init(document: SongDocument, drawings: Bool) {
         pages = SongPagesView(document: document, drawings: drawings)
         super.init(frame: .zero)
+        picker.overrideUserInterfaceStyle = .light; picker.colorUserInterfaceStyle = .light      // papier is altijd wit
         addSubview(pages)
         delegate = self
         backgroundColor = .black
