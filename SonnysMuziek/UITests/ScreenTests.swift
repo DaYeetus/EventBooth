@@ -46,6 +46,7 @@ final class ScreenTests: XCTestCase {
         let s = app.searchFields.firstMatch; XCTAssertTrue(s.waitForExistence(timeout: 5))
         s.tap(); s.typeText("blad 2"); sleep(1); shot("08 zoeken in tekst")
         XCTAssertTrue(row("Brug naar Huis").exists)
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Brug naar Huis'")).count, 1, "resultaat maar één keer in beeld")
     }
 
     func testFullScreenAndTapZones() {

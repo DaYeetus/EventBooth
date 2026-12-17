@@ -10,6 +10,7 @@ struct RootView: View {
     @EnvironmentObject private var library: Library
     @EnvironmentObject private var session: PlaySession
     @EnvironmentObject private var importer: ImportCenter
+    @Environment(\.horizontalSizeClass) private var width
     @Environment(\.scenePhase) private var scenePhase
 
     /// Op de iPhone begin je in het overzicht, op de iPad staat "Alle nummers" er meteen naast
@@ -25,7 +26,7 @@ struct RootView: View {
     var body: some View {
         ZStack {
             NavigationSplitView(columnVisibility: $columns, preferredCompactColumn: $compactColumn) {
-                SidebarView(selection: $selection, query: $query, showSettings: $showSettings, startImport: { showImporter = true })
+                SidebarView(width: width, selection: $selection, query: $query, showSettings: $showSettings, startImport: { showImporter = true })
                     .navigationSplitViewColumnWidth(min: 270, ideal: 310, max: 360)
             } detail: {
                 NavigationStack { detail }
@@ -80,7 +81,8 @@ struct RootView: View {
 
 struct SidebarView: View {
     @EnvironmentObject private var library: Library
-    @Environment(\.horizontalSizeClass) private var width
+    /// Van het hele venster; de zijbalk zelf is ook op de iPad altijd smal
+    var width: UserInterfaceSizeClass?
     @Binding var selection: SidebarItem?
     @Binding var query: String
     @Binding var showSettings: Bool
