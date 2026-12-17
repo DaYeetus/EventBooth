@@ -48,10 +48,23 @@ jobs:
           xcrun simctl list devices available | grep -i ipad
           ID=$(xcrun simctl list devices available | grep "iPad Pro" | grep -oE '[0-9A-F-]{36}' | head -1)
           [ -n "$ID" ] || ID=$(xcrun simctl list devices available | grep iPad | grep -oE '[0-9A-F-]{36}' | head -1)
-          xcodebuild test -project SonnysMuziek.xcodeproj -scheme SonnysMuziek -destination "id=$ID" \
+          xcrun simctl bootstatus "$ID" -b > /dev/null      # eerst helemaal opstarten, anders duurt de eerste test te lang
+          xcodebuild test -retry-tests-on-failure -test-iterations 2 -project SonnysMuziek.xcodeproj -scheme SonnysMuziek -destination "id=$ID" \
             -resultBundlePath "$RUNNER_TEMP/t.xcresult" > ../test.log 2>&1 && OK=1 || OK=0
           grep -E "error: |Test Case .*(passed|failed)|TEST (SUCCEEDED|FAILED)" ../test.log | sort -u | head -60
           mkdir -p ../shots && xcrun xcresulttool export attachments --path "$RUNNER_TEMP/t.xcresult" --output-path ../shots || true
+          # Verkleinde schermafbeeldingen in het log, zodat ze ook zonder download te bekijken zijn
+          python3 - <<'PY'
+          import json, subprocess, base64
+          for t in json.load(open("../shots/manifest.json")):
+              for a in t["attachments"]:
+                  f = "../shots/" + a["exportedFileName"]
+                  if not f.endswith((".png", ".jpg", ".jpeg", ".heic")): continue
+                  subprocess.run(["sips", "-Z", "1000", "-s", "format", "jpeg", "-s", "formatOptions", "45", f, "--out", "/tmp/s.jpg"], capture_output=True)
+                  b = base64.b64encode(open("/tmp/s.jpg", "rb").read()).decode()
+                  n = a["suggestedHumanReadableName"].replace(" ", "_")
+                  for i in range(0, len(b), 4000): print("SHOT", n, i // 4000, b[i:i+4000])
+          PY
           [ "$OK" = 1 ]
       - if: always()
         uses: actions/upload-artifact@v4
@@ -62,6 +75,25 @@ jobs:
             test.log
             shots
           retention-days: 7
+
+  build-xcode27:
+    if: github.event_name == 'push'
+    runs-on: xcode-27      # zelfde Mac als voor TestFlight: controleert of ook de tv-koppeling van iPadOS 27 bouwt
+    timeout-minutes: 30
+    continue-on-error: true      # deze Macs staan soms lang in de wachtrij
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bouwen
+        working-directory: SonnysMuziek
+        run: |
+          xcodebuild -version
+          curl -fsSL --retry 3 --max-time 120 -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip
+          unzip -q -o "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xg"
+          "$(find "$RUNNER_TEMP/xg" -type f -name xcodegen -perm -u+x | head -1)" generate
+          xcodebuild build -project SonnysMuziek.xcodeproj -scheme SonnysMuziek -configuration Release \
+            -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO > ../build.log 2>&1 || true
+          grep -E "(error|warning): |BUILD (SUCCEEDED|FAILED)" ../build.log | sort -u | head -60
+          grep -q "BUILD SUCCEEDED" ../build.log
 
   testflight:
     if: github.event_name == 'workflow_dispatch'

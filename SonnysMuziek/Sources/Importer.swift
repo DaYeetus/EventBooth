@@ -51,8 +51,8 @@ struct Importer {
         var troubled = Set<URL>(), handled = Set<URL>()
         for (i, item) in items.enumerated() {
             progress(i, items.count)
-            autoreleasepool {
-                if importPDF(item, temp: temp, &out) { handled.insert(item.source) } else { troubled.insert(item.source) }
+            autoreleasepool { () -> Void in
+                if importPDF(item, temp: temp, &out) { _ = handled.insert(item.source) } else { _ = troubled.insert(item.source) }
             }
             if item.url.path.hasPrefix(temp.path) { try? fm.removeItem(at: item.url) }
         }
@@ -88,7 +88,7 @@ struct Importer {
     }
 
     private func unzip(_ url: URL, temp: URL, into items: inout [Item], _ out: inout ImportOutcome) {
-        guard let archive = try? Archive(url: url, accessMode: .read) else {
+        guard let archive = try? Archive(url: url, accessMode: .read, pathEncoding: nil) else {
             out.failed.append(url.lastPathComponent); return
         }
         for entry in archive where entry.type == .file {
