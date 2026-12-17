@@ -28,7 +28,13 @@ concurrency:      # een nieuwe wijziging stopt de test van de vorige; TestFlight
 jobs:
   test:
     if: github.event_name == 'push'
-    runs-on: macos-26-intel      # snel beschikbaar; TestFlight-builds gebruiken xcode-27
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { naam: ipad, zoek: "iPad Pro", opties: "-skip-testing:SonnysMuziekUITests/ScreenTests/testPhone" }
+          - { naam: iphone, zoek: "iPhone 17 Pro (", opties: "-only-testing:SonnysMuziekUITests/ScreenTests/testPhone" }
+    runs-on: macos-26      # TestFlight-builds gebruiken xcode-27
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -39,14 +45,7 @@ jobs:
           curl -fsSL --retry 3 --max-time 120 -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip
           unzip -q -o "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xg"
           "$(find "$RUNNER_TEMP/xg" -type f -name xcodegen -perm -u+x | head -1)" generate
-      - name: Bouwen voor een echte iPad (zonder ondertekenen)
-        working-directory: SonnysMuziek
-        run: |
-          xcodebuild build -project SonnysMuziek.xcodeproj -scheme SonnysMuziek -configuration Release \
-            -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO > ../build.log 2>&1 || true
-          grep -E "(error|warning): |BUILD (SUCCEEDED|FAILED)" ../build.log | sort -u | head -60
-          grep -q "BUILD SUCCEEDED" ../build.log
-      - name: Testen op een gesimuleerde iPad en iPhone
+      - name: Testen op een gesimuleerde ${{ matrix.naam }}
         working-directory: SonnysMuziek
         run: |
           OK=1; : > ../test.log
@@ -60,8 +59,7 @@ jobs:
             xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$2.xcresult" --output-path "../shots/$2" || true
           }
           mkdir -p ../shots
-          run "iPad Pro" ipad -skip-testing:SonnysMuziekUITests/ScreenTests/testPhone
-          run "iPhone 17 Pro (" iphone -only-testing:SonnysMuziekUITests/ScreenTests/testPhone
+          run "${{ matrix.zoek }}" ${{ matrix.naam }} ${{ matrix.opties }}
           # Verkleinde schermafbeeldingen in het log, zodat ze ook zonder download te bekijken zijn
           python3 - <<'PY'
           import json, subprocess, base64, glob, os
@@ -79,9 +77,8 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: sonnys-test
+          name: sonnys-test-${{ matrix.naam }}
           path: |
-            build.log
             test.log
             shots
           retention-days: 7
