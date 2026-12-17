@@ -105,12 +105,15 @@ final class TVSceneDelegate: UIResponder, UIWindowSceneDelegate {
 /// vanuit een scherm dat zichtbaar is. Daarom zit dit onzichtbaar achter het hoofdscherm.
 struct TVRegistrar: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UIViewController {
+        #if !OLD_SDK
         if #available(iOS 27.0, *) { return TVRegistrarController() }
+        #endif
         return UIViewController()
     }
     func updateUIViewController(_ vc: UIViewController, context: Context) {}
 }
 
+#if !OLD_SDK
 @available(iOS 27.0, *)
 private final class TVRegistrarController: UIViewController {
     private var registration: UISceneAccessoryRegistration?
@@ -124,6 +127,7 @@ private final class TVRegistrarController: UIViewController {
         registration = registerSceneAccessory(UISceneAccessory.externalNonInteractive(sceneConfiguration: config))
     }
 }
+#endif
 
 #if DEBUG
 /// Alleen om te testen zonder tv

@@ -9,6 +9,9 @@ settings:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "1.0"
     CURRENT_PROJECT_VERSION: "1"
+    # Xcode 26 kent de tv-koppeling van iPadOS 27 nog niet; dan wordt dat stuk overgeslagen
+    "SWIFT_ACTIVE_COMPILATION_CONDITIONS[sdk=iphoneos26*]": "$(inherited) OLD_SDK"
+    "SWIFT_ACTIVE_COMPILATION_CONDITIONS[sdk=iphonesimulator26*]": "$(inherited) OLD_SDK"
 packages:
   ZIPFoundation:
     url: https://github.com/weichsel/ZIPFoundation
