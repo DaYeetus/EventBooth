@@ -2,7 +2,8 @@ import Combine
 import PencilKit
 import SwiftUI
 
-/// Scrollbare songtekst op de iPad. Vegen links/rechts = volgend/vorig nummer.
+/// Scrollbare songtekst. Op en neer vegen = scrollen, links/rechts vegen of aan de zijkant tikken = ander nummer,
+/// in het midden tikken = balken tonen of verbergen.
 struct SongScroller: UIViewRepresentable {
     var document: SongDocument
     var showsDrawings: Bool
@@ -49,7 +50,7 @@ final class SongScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
             g.direction = d; g.delegate = self
             addGestureRecognizer(g); gestures.append(g)
         }
-        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
         addGestureRecognizer(tap); gestures.append(tap)
 
         PlaySession.shared.scroll.sink { [weak self] dir in self?.step(dir) }.store(in: &bag)
@@ -63,7 +64,16 @@ final class SongScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
         guard zoomScale < 1.05 else { return }
         if g.direction == .left { PlaySession.shared.next() } else { PlaySession.shared.previous() }
     }
-    @objc private func tapped() { onTap() }
+    @objc private func tapped(_ g: UITapGestureRecognizer) {
+        // Positie op het scherm, niet in de gescrolde tekst
+        let x = (g.location(in: self).x - bounds.minX) / max(1, bounds.width)
+        // Ingezoomd tik je makkelijk per ongeluk aan de rand, dan alleen de balken
+        if zoomScale < 1.05 && x < Self.edge { PlaySession.shared.previous() }
+        else if zoomScale < 1.05 && x > 1 - Self.edge { PlaySession.shared.next() }
+        else { onTap() }
+    }
+    /// Deel van de breedte dat aan beide kanten als bladerknop werkt
+    private static let edge: CGFloat = 0.2
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
         g is UISwipeGestureRecognizer && other === panGestureRecognizer
     }
@@ -125,6 +135,8 @@ final class SongScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
         pages.update(visible: convert(bounds, to: pages), scale: scale)
     }
 
+    func scrollViewWillBeginDragging(_ s: UIScrollView) { PlaySession.shared.touched() }
+    func scrollViewDidEndDragging(_ s: UIScrollView, willDecelerate: Bool) { PlaySession.shared.touched() }
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { pages }
     func scrollViewDidScroll(_ s: UIScrollView) { if !relayouting { changed(rerender: false) } }
     func scrollViewDidZoom(_ s: UIScrollView) { if !relayouting { changed(rerender: false) } }

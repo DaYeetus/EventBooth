@@ -70,8 +70,10 @@ enum Pref {
     static let trim = "trimMargins"
     static let tvSize = "tvSize"
     static let tvRotation = "tvRotation"
+    /// Seconden zonder aanraking tot het scherm beeldvullend wordt
+    static let hideAfter = "hideAfter"
 
     static func registerDefaults() {
-        UserDefaults.standard.register(defaults: [notes: true, drawing: true, trim: true, tvSize: 1.0, tvRotation: 0])
+        UserDefaults.standard.register(defaults: [notes: true, drawing: true, trim: true, tvSize: 1.0, tvRotation: 0, hideAfter: 5.0])
     }
 }

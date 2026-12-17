@@ -1,13 +1,17 @@
 import SwiftUI
 
-/// Speelscherm: tekst met grote knoppen. Tik op de tekst om de balken te verbergen.
+/// Speelscherm: tekst met grote knoppen. Na een paar seconden zonder aanraking, of na een tik in het
+/// midden, vult de tekst het hele scherm.
 struct PlayerView: View {
     @EnvironmentObject private var library: Library
     @EnvironmentObject private var session: PlaySession
     @AppStorage(Pref.notes) private var notesOn = true
     @AppStorage(Pref.drawing) private var drawingOn = true
     @Environment(\.horizontalSizeClass) private var width
+    @AppStorage(Pref.hideAfter) private var hideAfter = 5.0
     @State private var bars = true
+    @State private var taps = 0
+    @State private var titleFlash = false
     @State private var searching = false
     @State private var showList = false
     @State private var editing = false
@@ -27,14 +31,47 @@ struct PlayerView: View {
                 }
             }
             text
+                .ignoresSafeArea(edges: bars ? [] : (UIDevice.current.userInterfaceIdiom == .phone ? .bottom : .all))
             if bars { bottomBar }
         }
         .background(Color.black.ignoresSafeArea())
         .ignoresSafeArea(.keyboard)      // toetsenbord mag de tekst (en dus de tv) niet verschuiven
         .statusBarHidden(!bars)
+        .persistentSystemOverlays(bars ? .automatic : .hidden)
+        .overlay(alignment: .top) { flash }
+        .task(id: idleKey) {
+            guard bars, !idleKey.busy else { return }
+            try? await Task.sleep(for: .seconds(hideAfter))
+            if !Task.isCancelled { withAnimation(.easeOut(duration: 0.25)) { bars = false } }
+        }
+        // Balken weg en toch een ander nummer: even de titel laten zien
+        .task(id: session.currentSongID) {
+            guard !bars else { return }
+            withAnimation { titleFlash = true }
+            try? await Task.sleep(for: .seconds(1.5))
+            withAnimation { titleFlash = false }
+        }
         .sheet(isPresented: $searching) { QuickSearchView() }
         .sheet(isPresented: $editing) { if let song { SongEditView(song: song) } }
     }
+
+    /// Elke verandering hierin laat het aftellen opnieuw beginnen
+    private struct IdleKey: Equatable { var bars, busy: Bool; var taps, touches: Int; var song: UUID? }
+    private var idleKey: IdleKey {
+        IdleKey(bars: bars, busy: session.drawingMode || searching || showList || editing || session.loadFailed || UIAccessibility.isVoiceOverRunning,
+                taps: taps, touches: session.touches, song: session.currentSongID)
+    }
+
+    @ViewBuilder private var flash: some View {
+        if titleFlash && !bars {
+            Text(song?.title ?? "").font(.headline).foregroundStyle(.white).lineLimit(1)
+                .padding(.horizontal, 18).padding(.vertical, 10)
+                .background(.black.opacity(0.8), in: Capsule())
+                .padding(.top, 10).allowsHitTesting(false).transition(.opacity)
+        }
+    }
+
+    private func scroll(_ direction: Int) { taps += 1; session.scroll.send(direction) }
 
     private var text: some View {
         ZStack {
@@ -141,8 +178,8 @@ struct PlayerView: View {
                 }
                 .accessibilityLabel("Vorig nummer")
             }
-            big(width: compact ? nil : 76, action: { session.scroll.send(-1) }) { Image(systemName: "chevron.up") }.accessibilityLabel("Omhoog")
-            big(width: compact ? nil : 76, action: { session.scroll.send(1) }) { Image(systemName: "chevron.down") }.accessibilityLabel("Omlaag")
+            big(width: compact ? nil : 76, action: { scroll(-1) }) { Image(systemName: "chevron.up") }.accessibilityLabel("Omhoog")
+            big(width: compact ? nil : 76, action: { scroll(1) }) { Image(systemName: "chevron.down") }.accessibilityLabel("Omlaag")
             if session.detour == nil {
                 big(disabled: session.nextID == nil, action: session.next) {
                     HStack { if !compact { Spacer(minLength: 0); Text(title(session.nextID)).lineLimit(1) }; Image(systemName: "chevron.right") }

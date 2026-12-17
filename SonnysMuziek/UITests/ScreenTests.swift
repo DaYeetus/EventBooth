@@ -3,10 +3,10 @@ import XCTest
 final class ScreenTests: XCTestCase {
     var app: XCUIApplication!
 
-    private func launch(_ extra: [String] = []) {
+    private func launch(_ extra: [String] = [], hideAfter: String = "600") {
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launchArguments = ["-demo", "-AppleLanguages", "(nl)", "-AppleLocale", "nl_NL"] + extra
+        app.launchArguments = ["-demo", "-AppleLanguages", "(nl)", "-AppleLocale", "nl_NL", "-hideAfter", hideAfter] + extra
         app.launch()
         let done = app.buttons["Klaar"]
         XCTAssertTrue(done.waitForExistence(timeout: 30))
@@ -46,6 +46,27 @@ final class ScreenTests: XCTestCase {
         let s = app.searchFields.firstMatch; XCTAssertTrue(s.waitForExistence(timeout: 5))
         s.tap(); s.typeText("blad 2"); sleep(1); shot("08 zoeken in tekst")
         XCTAssertTrue(row("Brug naar Huis").exists)
+    }
+
+    func testFullScreenAndTapZones() {
+        XCUIDevice.shared.orientation = .portrait
+        launch(hideAfter: "5")
+        app.staticTexts["Zaterdag Feestzaal"].firstMatch.tap()
+        app.buttons["Spelen"].tap()
+        let close = app.buttons["Sluiten"], t = app.scrollViews["songtekst"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        XCTAssertTrue(close.waitForNonExistence(timeout: 15), "balken verdwijnen vanzelf"); sleep(1); shot("30 beeldvullend")
+        t.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(close.waitForExistence(timeout: 4), "tik in het midden toont de balken")
+        t.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 3), "tik in het midden verbergt ze")
+        t.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap(); usleep(700_000); shot("31 tik rechts")
+        app.scrollViews["songtekst"].firstMatch.swipeLeft(); sleep(1)
+        app.scrollViews["songtekst"].firstMatch.swipeUp(); sleep(1); shot("32 gescrold beeldvullend")
+        app.scrollViews["songtekst"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        expect("Brug naar Huis")
+        app.scrollViews["songtekst"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).tap()
+        expect("Café de Hoek")
     }
 
     func testTVFollowsAndDrawing() {

@@ -30,6 +30,8 @@ final class PlaySession: ObservableObject {
     @Published private(set) var document: SongDocument?
     @Published private(set) var loadFailed = false
     @Published var drawingMode = false
+    /// Telt aanrakingen van de tekst, om het verbergen van de balken uit te stellen
+    @Published private(set) var touches = 0
     /// Richting van de laatste wissel, voor de animatie
     @Published private(set) var forward = true
     /// Hoogte gedeeld door breedte van het tekstvlak op de tv; nil als er geen tv is
@@ -51,6 +53,8 @@ final class PlaySession: ObservableObject {
         isActive = true; forward = true
         open(); updateIdleTimer()
     }
+
+    func touched() { touches += 1 }
 
     func go(to i: Int) {
         guard entries.indices.contains(i) else { return }

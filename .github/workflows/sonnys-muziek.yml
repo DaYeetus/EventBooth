@@ -21,6 +21,10 @@ on:
 permissions:
   contents: read
 
+concurrency:      # een nieuwe wijziging stopt de test van de vorige; TestFlight-builds nooit
+  group: sonnys-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
 jobs:
   test:
     if: github.event_name == 'push'
@@ -50,14 +54,14 @@ jobs:
             ID=$(xcrun simctl list devices available | grep "$1" | grep -oE '[0-9A-F-]{36}' | head -1)
             xcrun simctl bootstatus "$ID" -b > /dev/null      # eerst helemaal opstarten, anders duurt de eerste test te lang
             xcodebuild test -retry-tests-on-failure -test-iterations 2 -project SonnysMuziek.xcodeproj -scheme SonnysMuziek \
-              -destination "id=$ID" -resultBundlePath "$RUNNER_TEMP/$2.xcresult" "${@:3}" >> ../test.log 2>&1 || OK=0
+              -destination "id=$ID" -resultBundlePath "$RUNNER_TEMP/$2.xcresult" "${@:3}" 2>&1 | tee -a ../test.log | grep --line-buffered -E "error: |Test Case .*(passed|failed)|TEST (SUCCEEDED|FAILED)" || true
+            tail -30 ../test.log | grep -q "TEST SUCCEEDED" || OK=0
             xcrun simctl shutdown "$ID" || true
             xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$2.xcresult" --output-path "../shots/$2" || true
           }
           mkdir -p ../shots
           run "iPad Pro" ipad -skip-testing:SonnysMuziekUITests/ScreenTests/testPhone
           run "iPhone 17 Pro (" iphone -only-testing:SonnysMuziekUITests/ScreenTests/testPhone
-          grep -E "error: |Test Case .*(passed|failed)|TEST (SUCCEEDED|FAILED)" ../test.log | sort -u | head -60
           # Verkleinde schermafbeeldingen in het log, zodat ze ook zonder download te bekijken zijn
           python3 - <<'PY'
           import json, subprocess, base64, glob, os
