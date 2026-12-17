@@ -296,6 +296,7 @@ struct APIClient {
         try fh.close()
 
         var r = request("api/v1/events/\(id)/media", method: "POST")
+        r.timeoutInterval = 120   // trage 4G-upload of server die nog foto's verwerkt: niet na 30 s opgeven
         r.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
         let (data, resp) = try await Self.session.upload(for: r, fromFile: bodyURL)
         try check(data, resp)
@@ -334,6 +335,7 @@ struct APIClient {
         try fh.close()
 
         var r = request("api/v1/events/\(eventId)/sessions", method: "POST")
+        r.timeoutInterval = 120   // trage 4G-upload of server die nog foto's verwerkt: niet na 30 s opgeven
         r.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
         let (data, resp) = try await Self.session.upload(for: r, fromFile: bodyURL)
         try check(data, resp)
