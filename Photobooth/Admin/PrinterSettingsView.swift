@@ -60,17 +60,6 @@ struct PrinterControls: View {
             Spacer()
             Text(printer.printerName(profile) ?? "Niet ingesteld").foregroundStyle(.secondary)
         }
-        if let n = printer.health[profile]?.remaining {
-            // Prints op de rol (van de printserver), direct zichtbaar bij het kiezen van de printer
-            HStack {
-                Label("Op de rol", systemImage: "scroll")
-                Spacer()
-                Text(n == 0 ? "leeg" : "nog \(n) prints")
-                    .bold()
-                    .foregroundStyle(n <= 50 ? Color.red : (n <= 100 ? Color.orange : Color.green))
-            }
-            .font(compact ? .footnote : .body)
-        }
             .sheet(isPresented: $shared) {
                 SharedPrinterPicker(profile: profile) { p in
                     printer.useShared(profile, url: p.url, name: p.name)
@@ -88,6 +77,17 @@ struct PrinterControls: View {
             } message: {
                 Text("Werkt de printer via de router niet? Zoek in je router (lijst met verbonden apparaten) het IP-adres van de printserver en vul het hier in. De wachtrij blijft hetzelfde. Tip: geef de printserver in de router een vast IP-adres.")
             }
+        if let n = printer.health[profile]?.remaining {
+            // Prints op de rol (van de printserver), direct zichtbaar bij het kiezen van de printer
+            HStack {
+                Label("Op de rol", systemImage: "scroll")
+                Spacer()
+                Text(n == 0 ? "leeg" : "nog \(n) prints")
+                    .bold()
+                    .foregroundStyle(n <= 50 ? Color.red : (n <= 100 ? Color.orange : Color.green))
+            }
+            .font(compact ? .footnote : .body)
+        }
         Button("Printer kiezen…") {
             if let v = PresentationAnchor.topView() {
                 printer.pickPrinter(profile, from: v, rect: CGRect(x: v.bounds.midX, y: v.bounds.midY, width: 1, height: 1))
