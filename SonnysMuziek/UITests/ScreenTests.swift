@@ -53,7 +53,10 @@ final class ScreenTests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Terug naar Café'")).firstMatch.tap(); expect("Café de Hoek")
         // Bladervenster linksonder
         app.buttons["Nummers"].tap()
-        XCTAssertTrue(app.buttons["Alle nummers"].waitForExistence(timeout: 5)); sleep(1); shot("06b bladeren setlists")
+        XCTAssertTrue(app.buttons["Alle nummers"].waitForExistence(timeout: 5)); sleep(1); shot("06b bladeren setlist nummers")
+        XCTAssertTrue(row("Brug naar Huis").exists, "nummers van de huidige setlist")
+        app.buttons["Setlists"].firstMatch.tap(); sleep(1); shot("06b2 setlists")
+        app.buttons["Setlists"].firstMatch.tap()
         app.buttons["Alle nummers"].tap(); sleep(1); shot("06c bladeren alle nummers")
         row("Feest in de Straat").tap(); expect("Feest in de Straat")
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Terug naar Café'")).firstMatch.tap(); expect("Café de Hoek")

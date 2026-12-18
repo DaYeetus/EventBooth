@@ -10,6 +10,8 @@ struct BrowsePanel: View {
     private enum Tab: Hashable { case setlists, all }
     @State private var tab = Tab.all
     @State private var query = ""
+    /// Geopende setlist; nil = overzicht van alle setlists
+    @State private var openList: UUID?
 
     var body: some View {
         VStack(spacing: 10) {
@@ -46,26 +48,61 @@ struct BrowsePanel: View {
         .frame(minWidth: 340, idealWidth: 380, minHeight: 420, idealHeight: 620)
         .presentationDetents([.medium, .large])
         .preferredColorScheme(.dark)
-        .onAppear { tab = session.listName == nil || library.setlists.isEmpty ? .all : .setlists }
+        .onAppear {
+            // Speelt er een setlist, dan meteen de nummers daarvan
+            if let name = session.listName, let list = library.setlists.first(where: { $0.name == name }) {
+                tab = .setlists; openList = list.id
+            } else { tab = .all }
+        }
     }
 
-    private var setlists: some View {
-        List(library.setlists) { s in
-            Button {
-                guard !s.entries.isEmpty else { return }
-                session.play(s.entries, at: 0, name: s.name); close()
-            } label: {
+    @ViewBuilder private var setlists: some View {
+        if let id = openList, let list = library.setlist(id) {
+            VStack(spacing: 6) {
                 HStack {
-                    Text(s.name).font(.headline)
+                    Button { openList = nil } label: { Label("Setlists", systemImage: "chevron.left").font(.body.weight(.semibold)) }
                     Spacer()
-                    if session.listName == s.name { Image(systemName: "play.fill").foregroundStyle(Color.accentColor).accessibilityLabel("Speelt nu") }
-                    Text("\(s.entries.count)").monospacedDigit().foregroundStyle(.secondary)
+                    Text(list.name).font(.headline).lineLimit(1)
                 }
-                .contentShape(Rectangle())
+                .padding(.horizontal, 4)
+                List(Array(list.entries.enumerated()), id: \.element.id) { i, entry in
+                    if let song = library.song(entry.songID) {
+                        let now = session.listName == list.name && session.detour == nil && session.index == i
+                        Button {
+                            if session.listName == list.name && session.entries == list.entries { session.go(to: i) }
+                            else { session.play(list.entries, at: i, name: list.name) }
+                            close()
+                        } label: {
+                            HStack(spacing: 12) {
+                                Text("\(i + 1)").monospacedDigit().foregroundStyle(.secondary).frame(minWidth: 24, alignment: .trailing)
+                                Text(song.title).font(.body.weight(now ? .bold : .regular))
+                                Spacer(minLength: 0)
+                                if now { Image(systemName: "speaker.wave.2.fill").foregroundStyle(Color.accentColor) }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .listRowBackground(now ? Color.accentColor.opacity(0.2) : Color.clear)
+                    }
+                }
+                .listStyle(.plain)
+                .overlay { if list.entries.isEmpty { ContentUnavailableView("Lege setlist", systemImage: "list.number") } }
             }
+        } else {
+            List(library.setlists) { s in
+                Button { openList = s.id } label: {
+                    HStack {
+                        Text(s.name).font(.headline)
+                        Spacer()
+                        if session.listName == s.name { Image(systemName: "play.fill").foregroundStyle(Color.accentColor).accessibilityLabel("Speelt nu") }
+                        Text("\(s.entries.count)").monospacedDigit().foregroundStyle(.secondary)
+                        Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
+                    }
+                    .contentShape(Rectangle())
+                }
+            }
+            .listStyle(.plain)
+            .overlay { if library.setlists.isEmpty { ContentUnavailableView("Nog geen setlists", systemImage: "list.number") } }
         }
-        .listStyle(.plain)
-        .overlay { if library.setlists.isEmpty { ContentUnavailableView("Nog geen setlists", systemImage: "list.number") } }
     }
 
     private var allSongs: some View {
