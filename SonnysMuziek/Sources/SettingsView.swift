@@ -42,7 +42,7 @@ struct SettingsView: View {
 
                 Section {
                     if let backup {
-                        ShareLink(item: backup) { Label("Back-up delen of bewaren", systemImage: "square.and.arrow.up") }
+                        ShareLink(item: backup) { Label("Delen (AirDrop of bewaren)", systemImage: "square.and.arrow.up") }
                     } else {
                         Button {
                             backingUp = true
@@ -51,13 +51,13 @@ struct SettingsView: View {
                                 backingUp = false
                             }
                         } label: {
-                            HStack { Label("Back-up maken", systemImage: "archivebox"); if backingUp { Spacer(); ProgressView() } }
+                            HStack { Label("Alles klaarzetten om te delen", systemImage: "archivebox"); if backingUp { Spacer(); ProgressView() } }
                         }
                         .disabled(backingUp || library.songs.isEmpty)
                     }
                     if let backupError { Text("Back-up maken is niet gelukt: \(backupError)").foregroundStyle(.red) }
-                } header: { Text("Back-up") } footer: {
-                    Text("Een zip met alle nummers en setlists, ook te importeren op een andere iPad of iPhone. Notities en tekeningen zitten er niet in.")
+                } header: { Text("Overzetten naar andere iPad / back-up") } footer: {
+                    Text("Maakt een zip met alle nummers en setlists. Stuur die met AirDrop naar de andere iPad en kies daar Sonny's Muziek Text. Dubbele nummers worden overgeslagen, setlists met dezelfde naam bijgewerkt. Notities en tekeningen gaan niet mee.")
                 }
 
                 Section {

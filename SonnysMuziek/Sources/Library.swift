@@ -199,13 +199,20 @@ final class Library: ObservableObject {
         var lookup = Dictionary(titleKeys.map { ($0.value, $0.key) }, uniquingKeysWith: { a, _ in a })
         lookup.merge(outcome.aliases) { current, _ in current }
         for list in outcome.setlists {
-            if setlists.contains(where: { Names.key($0.name) == Names.key(list.name) }) {
-                report.skippedSetlists.append(list.name)
+            let m = SetlistFile.match(list.lines, lookup: lookup)
+            if m.ids.isEmpty { report.emptySetlists.append(list.name); continue }
+            // Setlist met dezelfde naam: bijwerken naar de nieuwe volgorde (bijv. de lijst van de artiest)
+            if let i = setlists.firstIndex(where: { Names.key($0.name) == Names.key(list.name) }) {
+                if setlists[i].entries.map(\.songID) == m.ids {
+                    report.skippedSetlists.append(list.name)
+                } else {
+                    setlists[i].entries = m.ids.map { SetlistEntry(songID: $0) }
+                    report.updatedSetlists.append(list.name + " (\(m.ids.count) nummers)")
+                    report.missing += m.missing.map { "\(list.name): \($0)" }
+                }
                 report.consumed.append(list.source)
                 continue
             }
-            let m = SetlistFile.match(list.lines, lookup: lookup)
-            if m.ids.isEmpty { report.emptySetlists.append(list.name); continue }
             setlists.append(Setlist(name: list.name, entries: m.ids.map { SetlistEntry(songID: $0) }))
             report.setlists.append(list.name + " (\(m.ids.count) nummers)")
             report.missing += m.missing.map { "\(list.name): \($0)" }

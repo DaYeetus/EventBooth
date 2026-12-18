@@ -9,18 +9,19 @@ struct ImportReport {
     var unsupported: [String] = []
     var setlists: [String] = []
     var skippedSetlists: [String] = []
+    var updatedSetlists: [String] = []
     var emptySetlists: [String] = []
     var missing: [String] = []
     var consumed: [URL] = []
 
     /// Is er iets gebeurd dat de gebruiker moet zien?
-    var hasNews: Bool { !added.isEmpty || !duplicates.isEmpty || !conflicts.isEmpty || !setlists.isEmpty || !skippedSetlists.isEmpty }
+    var hasNews: Bool { !added.isEmpty || !duplicates.isEmpty || !conflicts.isEmpty || !setlists.isEmpty || !skippedSetlists.isEmpty || !updatedSetlists.isEmpty }
     var hasProblems: Bool { !failed.isEmpty || !unsupported.isEmpty || !emptySetlists.isEmpty }
 
     mutating func merge(_ o: ImportReport) {
         added += o.added; duplicates += o.duplicates; conflicts += o.conflicts
         failed += o.failed; unsupported += o.unsupported; setlists += o.setlists
-        skippedSetlists += o.skippedSetlists; emptySetlists += o.emptySetlists; missing += o.missing
+        skippedSetlists += o.skippedSetlists; updatedSetlists += o.updatedSetlists; emptySetlists += o.emptySetlists; missing += o.missing
     }
 }
 

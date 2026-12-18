@@ -67,6 +67,11 @@ final class SonnysTests: XCTestCase {
         // Map met dezelfde inhoud: alles dubbel, ook de setlist
         let r2 = doImport([dir.appendingPathComponent("map")])
         XCTAssertEqual(r2.duplicates.count, 2); XCTAssertEqual(r2.skippedSetlists, ["Optreden"])
+        // Nieuwe volgorde van dezelfde setlist: wordt bijgewerkt, niet dubbel
+        try Data("Één.pdf\nTwee.pdf\n".utf8).write(to: dir.appendingPathComponent("map/Optreden.stl"))
+        let r3 = doImport([dir.appendingPathComponent("map/Optreden.stl")])
+        XCTAssertEqual(r3.updatedSetlists.count, 1); XCTAssertEqual(library.setlists.count, 1)
+        XCTAssertEqual(library.setlists[0].entries.compactMap { library.song($0.songID)?.title }, ["Één", "Twee"])
     }
 
     func testBackupRoundTripAndReload() async throws {

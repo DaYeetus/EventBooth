@@ -41,7 +41,8 @@ struct ImportReportView: View {
                     }
                 }
                 names("Setlists toegevoegd", r.setlists)
-                names("Setlists die er al waren, overgeslagen", r.skippedSetlists)
+                names("Setlists bijgewerkt", r.updatedSetlists)
+                names("Setlists al gelijk", r.skippedSetlists)
                 names("Setlists waarvan geen nummer gevonden is", r.emptySetlists)
                 names("Niet gevonden in setlist", r.missing)
                 names("Niet gelukt (beschadigd of beveiligd met een wachtwoord)", r.failed)
