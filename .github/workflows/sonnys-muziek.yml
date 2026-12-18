@@ -33,7 +33,7 @@ jobs:
       matrix:
         include:
           - { naam: ipad, zoek: "iPad Pro", opties: "-skip-testing:SonnysMuziekUITests/ScreenTests/testPhone" }
-    runs-on: macos-26      # TestFlight-builds gebruiken xcode-27
+    runs-on: xcode-27      # zelfde Mac als TestFlight; de gewone Macs staan vaak lang in de rij
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
