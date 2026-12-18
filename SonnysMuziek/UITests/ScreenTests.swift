@@ -67,25 +67,16 @@ final class ScreenTests: XCTestCase {
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Brug naar Huis'")).count, 1, "resultaat maar één keer in beeld")
     }
 
-    func testFullScreenAndTapZones() {
+    func testTapZones() {
         XCUIDevice.shared.orientation = .portrait
-        launch(hideAfter: "5")
+        launch()
         app.staticTexts["Zaterdag Feestzaal"].firstMatch.tap()
-        app.buttons["Spelen"].tap()
+        app.buttons["Spelen"].tap(); expect("Havenlicht")
         let close = app.buttons["Sluiten"], t = app.scrollViews["songtekst"].firstMatch
-        XCTAssertTrue(close.waitForExistence(timeout: 5))
-        XCTAssertTrue(close.waitForNonExistence(timeout: 15), "balken verdwijnen vanzelf"); sleep(1); shot("30 beeldvullend")
-        t.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        XCTAssertTrue(close.waitForExistence(timeout: 4), "tik in het midden toont de balken")
-        t.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        XCTAssertTrue(close.waitForNonExistence(timeout: 3), "tik in het midden verbergt ze")
-        t.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap(); usleep(700_000); shot("31 tik rechts")
-        app.scrollViews["songtekst"].firstMatch.swipeLeft(); sleep(1)
-        app.scrollViews["songtekst"].firstMatch.swipeUp(); sleep(1); shot("32 gescrold beeldvullend")
-        app.scrollViews["songtekst"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        expect("Brug naar Huis")
-        app.scrollViews["songtekst"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).tap()
-        expect("Café de Hoek")
+        t.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); sleep(1)
+        XCTAssertTrue(close.exists, "balken blijven staan"); shot("30 balken blijven")
+        t.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap(); expect("Café de Hoek")
+        t.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).tap(); expect("Havenlicht")
     }
 
     func testTVFollowsAndDrawing() {

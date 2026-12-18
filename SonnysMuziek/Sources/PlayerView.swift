@@ -80,7 +80,7 @@ struct PlayerView: View {
             Color.black
             if let doc = session.document {
                 SongScroller(document: doc, showsDrawings: drawingOn, drawing: session.drawingMode && drawingOn, tvAspect: session.tvAspect) {
-                    withAnimation(.easeOut(duration: 0.2)) { bars.toggle() }
+                    // Beeldvullend is uitgezet: de balken blijven altijd staan
                 }
                 .id(ObjectIdentifier(doc))
                 .transition(.push(from: session.forward ? .trailing : .leading))
@@ -168,8 +168,8 @@ struct PlayerView: View {
     /// Smalle balk: links het bladervenster, rechts klein vorige/volgende. Scrollen gaat met vegen.
     private var bottomBar: some View {
         HStack(spacing: 8) {
-            small(action: { browsing = true }) {
-                Label("Nummers", systemImage: "music.note.list").labelStyle(.titleAndIcon)
+            small(large: true, action: { browsing = true }) {
+                Label("Nummers", systemImage: "music.note.list").labelStyle(.titleAndIcon).font(.title3.weight(.semibold))
             }
             .popover(isPresented: $browsing, arrowEdge: .bottom) { BrowsePanel(close: { browsing = false }) }
             Spacer(minLength: 8)
@@ -197,10 +197,10 @@ struct PlayerView: View {
 
     private func title(_ id: UUID?) -> String { id.flatMap(library.song)?.title ?? "" }
 
-    private func small(disabled: Bool = false, action: @escaping () -> Void, @ViewBuilder label: () -> some View) -> some View {
+    private func small(large: Bool = false, disabled: Bool = false, action: @escaping () -> Void, @ViewBuilder label: () -> some View) -> some View {
         Button(action: action) {
-            label().padding(.horizontal, 14)
-                .frame(minHeight: 40)
+            label().padding(.horizontal, large ? 22 : 14)
+                .frame(minHeight: large ? 54 : 40)
                 .frame(maxWidth: compact ? nil : 260)
                 .background(Color.white.opacity(0.13), in: Capsule())
                 .foregroundStyle(.white)
