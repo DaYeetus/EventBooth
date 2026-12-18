@@ -31,11 +31,25 @@ struct SongRow: View {
     }
 }
 
+/// Vraagt eerst of het echt moet: het nummer gaat ook uit alle setlists
+struct DeleteSong: ViewModifier {
+    @EnvironmentObject private var library: Library
+    var song: Song
+    @Binding var asking: Bool
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog("“\(song.title)” verwijderen?", isPresented: $asking, titleVisibility: .visible) {
+            Button("Verwijder nummer", role: .destructive) { library.delete(song.id) }
+        } message: { Text("Het nummer verdwijnt ook uit alle setlists. Dit kan niet ongedaan worden gemaakt.") }
+    }
+}
+
 /// Acties op een nummer, overal hetzelfde
 struct SongActions: ViewModifier {
     @EnvironmentObject private var library: Library
     var song: Song
     @State private var editing = false
+    @State private var deleting = false
 
     func body(content: Content) -> some View {
         content
@@ -45,8 +59,10 @@ struct SongActions: ViewModifier {
                     Button("Nieuwe setlist", systemImage: "plus") { library.addSetlist("Nieuwe setlist", songIDs: [song.id]) }
                 }
                 Button("Bewerken", systemImage: "pencil") { editing = true }
+                Button("Verwijder uit app", systemImage: "trash", role: .destructive) { deleting = true }
             }
             .sheet(isPresented: $editing) { SongEditView(song: song) }
+            .modifier(DeleteSong(song: song, asking: $deleting))
     }
 }
 
@@ -73,6 +89,7 @@ struct AllSongsView: View {
                                 PlaySession.shared.play(songs.map { SetlistEntry(songID: $0.id) }, at: i, name: nil)
                             } label: { SongRow(song: songs[i], showsSetlists: true) }
                                 .modifier(SongActions(song: songs[i]))
+                                .modifier(SwipeDelete(song: songs[i]))
                                 .id(songs[i].id)
                         }
                     } header: { Text(l).font(.headline).foregroundStyle(Color.accentColor) }
@@ -100,6 +117,16 @@ struct AllSongsView: View {
             }
         }
         .navigationTitle("Alle nummers")
+    }
+}
+
+struct SwipeDelete: ViewModifier {
+    var song: Song
+    @State private var asking = false
+    func body(content: Content) -> some View {
+        content
+            .swipeActions { Button("Verwijder", systemImage: "trash") { asking = true }.tint(.red) }
+            .modifier(DeleteSong(song: song, asking: $asking))
     }
 }
 

@@ -32,6 +32,11 @@ final class ScreenTests: XCTestCase {
         XCTAssertTrue(bar.exists, "letterbalk zichtbaar")
         bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.32)).tap()   // ongeveer de H
         XCTAssertTrue(row("Havenlicht").exists)
+        row("Avondrood").swipeLeft()
+        app.buttons["Verwijder"].firstMatch.tap()
+        let confirm = app.buttons["Verwijder nummer"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 4)); shot("02b verwijderen"); confirm.tap()
+        XCTAssertTrue(row("Avondrood").waitForNonExistence(timeout: 4), "nummer verwijderd")
         app.staticTexts["Zaterdag Feestzaal"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Spelen"].waitForExistence(timeout: 5))
         shot("03 setlist")
