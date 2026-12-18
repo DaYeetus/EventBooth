@@ -8,6 +8,7 @@ struct PlayerView: View {
     @AppStorage(Pref.notes) private var notesOn = true
     @AppStorage(Pref.drawing) private var drawingOn = true
     @Environment(\.horizontalSizeClass) private var width
+    @AppStorage(Pref.tvLine) private var tvLine = true
     @AppStorage(Pref.hideAfter) private var hideAfter = 5.0
     @State private var bars = true
     @State private var taps = 0
@@ -94,7 +95,7 @@ struct PlayerView: View {
 
     /// Dun lijntje: tot hier is de tekst op de tv te zien
     @ViewBuilder private var tvEdge: some View {
-        if let aspect = session.tvAspect {
+        if tvLine, let aspect = session.tvAspect {
             GeometryReader { g in
                 let y = aspect * g.size.width
                 if y < g.size.height - 4 {

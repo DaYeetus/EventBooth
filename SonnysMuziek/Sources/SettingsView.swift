@@ -9,6 +9,7 @@ struct SettingsView: View {
     @AppStorage(Pref.trim) private var trim = true
     @AppStorage(Pref.tvSize) private var tvSize = 1.0
     @AppStorage(Pref.tvRotation) private var tvRotation = 0
+    @AppStorage(Pref.tvLine) private var tvLine = true
     @State private var backup: URL?
     @State private var backingUp = false
     @State private var backupError: String?
@@ -29,6 +30,7 @@ struct SettingsView: View {
                     Picker("Tekstgrootte", selection: $tvSize) {
                         Text("Klein").tag(0.55); Text("Middel").tag(0.75); Text("Groot").tag(1.0)
                     }
+                    Toggle("Lijn tot waar de tv komt", isOn: $tvLine)
                     Picker("Draaien", selection: $tvRotation) {
                         Text("Niet").tag(0); Text("Kwartslag rechts").tag(90); Text("Kwartslag links").tag(270)
                     }

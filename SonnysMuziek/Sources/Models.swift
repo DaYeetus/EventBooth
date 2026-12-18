@@ -72,8 +72,9 @@ enum Pref {
     static let tvRotation = "tvRotation"
     /// Seconden zonder aanraking tot het scherm beeldvullend wordt
     static let hideAfter = "hideAfter"
+    static let tvLine = "tvLine"
 
     static func registerDefaults() {
-        UserDefaults.standard.register(defaults: [notes: true, drawing: true, trim: true, tvSize: 1.0, tvRotation: 0, hideAfter: 5.0])
+        UserDefaults.standard.register(defaults: [notes: true, drawing: true, trim: true, tvSize: 1.0, tvRotation: 0, hideAfter: 5.0, tvLine: true])
     }
 }
