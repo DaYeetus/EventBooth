@@ -28,6 +28,10 @@ final class ScreenTests: XCTestCase {
     func testSetlistPlayAndSearch() {
         launch()
         sleep(1); shot("02 alle nummers")
+        let bar = app.otherElements["letterbalk"].firstMatch
+        XCTAssertTrue(bar.exists, "letterbalk zichtbaar")
+        bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.32)).tap()   // ongeveer de H
+        XCTAssertTrue(row("Havenlicht").exists)
         app.staticTexts["Zaterdag Feestzaal"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Spelen"].waitForExistence(timeout: 5))
         shot("03 setlist")

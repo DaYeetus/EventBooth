@@ -54,14 +54,40 @@ struct AllSongsView: View {
     @EnvironmentObject private var library: Library
     var startImport: () -> Void
 
+    /// Beginletter voor de letterbalk: É telt als E, cijfers en tekens als #
+    static func letter(_ title: String) -> String {
+        guard let c = Names.key(title).first?.uppercased(), c.count == 1, ("A"..."Z").contains(c) else { return "#" }
+        return c
+    }
+
     var body: some View {
-        List(Array(library.songs.enumerated()), id: \.element.id) { i, song in
-            Button {
-                PlaySession.shared.play(library.songs.map { SetlistEntry(songID: $0.id) }, at: i, name: nil)
-            } label: { SongRow(song: song, showsSetlists: true) }
-                .modifier(SongActions(song: song))
+        let songs = library.songs
+        let groups = Dictionary(grouping: songs.indices, by: { Self.letter(songs[$0].title) })
+        let letters = LetterIndex.all.filter { groups[$0] != nil }
+        ScrollViewReader { proxy in
+            List {
+                ForEach(letters, id: \.self) { l in
+                    Section {
+                        ForEach(groups[l] ?? [], id: \.self) { i in
+                            Button {
+                                PlaySession.shared.play(songs.map { SetlistEntry(songID: $0.id) }, at: i, name: nil)
+                            } label: { SongRow(song: songs[i], showsSetlists: true) }
+                                .modifier(SongActions(song: songs[i]))
+                                .id(songs[i].id)
+                        }
+                    } header: { Text(l).font(.headline).foregroundStyle(Color.accentColor) }
+                }
+            }
+            .listStyle(.plain)
+            .contentMargins(.trailing, songs.isEmpty ? 0 : 26, for: .scrollContent)
+            .overlay(alignment: .trailing) {
+                if !songs.isEmpty {
+                    LetterIndex(available: letters) { l in
+                        if let first = groups[l]?.first { proxy.scrollTo(songs[first].id, anchor: .top) }
+                    }
+                }
+            }
         }
-        .listStyle(.plain)
         .overlay {
             if library.songs.isEmpty {
                 ContentUnavailableView {
@@ -74,6 +100,47 @@ struct AllSongsView: View {
             }
         }
         .navigationTitle("Alle nummers")
+    }
+}
+
+/// Letterbalk aan de zijkant: tikken of langs slepen springt naar die letter
+struct LetterIndex: View {
+    static let all = ["#"] + (65...90).map { String(UnicodeScalar(UInt8($0))) }
+    var available: [String]
+    var jump: (String) -> Void
+    @State private var last: String?
+
+    var body: some View {
+        GeometryReader { g in
+            VStack(spacing: 0) {
+                ForEach(Self.all, id: \.self) { l in
+                    Text(l)
+                        .font(.system(size: 13, weight: .bold))
+                        .minimumScaleFactor(0.5).lineLimit(1)
+                        .foregroundStyle(available.contains(l) ? Color.accentColor : Color.secondary.opacity(0.5))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { v in
+                    let n = Self.all.count
+                    let i = min(n - 1, max(0, Int(v.location.y / max(1, g.size.height) * CGFloat(n))))
+                    guard Self.all[i] != last else { return }
+                    last = Self.all[i]
+                    // Lege letter: door naar de eerstvolgende met nummers
+                    if let target = Self.all[i...].first(where: available.contains) ?? available.last {
+                        jump(target)
+                        UISelectionFeedbackGenerator().selectionChanged()
+                    }
+                }
+                .onEnded { _ in last = nil })
+        }
+        .frame(width: 26)
+        .padding(.vertical, 6)
+        .accessibilityElement()
+        .accessibilityLabel("Letters")
+        .accessibilityIdentifier("letterbalk")
     }
 }
 
