@@ -64,6 +64,16 @@ struct SettingsView: View {
                     LabeledContent("Nummers", value: "\(library.songs.count)")
                     LabeledContent("Versie", value: version)
                 }
+
+                Section {
+                    VStack(spacing: 10) {
+                        Image("Expressive").resizable().scaledToFit().frame(maxWidth: 280)
+                        Text("Gemaakt door Expressive Audio Rental").font(.footnote).foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity).padding(.vertical, 6)
+                    .accessibilityElement(children: .ignore).accessibilityLabel("Gemaakt door Expressive Audio Rental")
+                }
+                .listRowBackground(Color.clear)
             }
             .navigationTitle("Instellingen").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Klaar") { dismiss() } } }

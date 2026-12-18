@@ -16,7 +16,7 @@ final class SongDocument: @unchecked Sendable {
     /// PDFKit wordt altijd vanaf deze ene queue gebruikt
     private static let queue = DispatchQueue(label: "pdf", qos: .userInitiated)
     /// Ruimte tussen pagina's, als deel van de breedte
-    private static let gap: CGFloat = 0.015
+    private static let gap: CGFloat = 0      // pagina's sluiten aan: één doorlopende tekst
 
     private init(songID: UUID, pdf: PDFDocument, pages: [Page]) {
         self.songID = songID; self.pdf = pdf; self.pages = pages

@@ -134,10 +134,15 @@ struct SidebarView: View {
             } header: { Text("Setlists") }
         }
         .safeAreaInset(edge: .bottom) {
-            Button(action: startImport) {
-                Label("Nummers importeren", systemImage: "square.and.arrow.down").frame(maxWidth: .infinity).padding(.vertical, 6)
+            VStack(spacing: 14) {
+                Button(action: startImport) {
+                    Label("Nummers importeren", systemImage: "square.and.arrow.down").frame(maxWidth: .infinity).padding(.vertical, 6)
+                }
+                .buttonStyle(.bordered)
+                Image("Expressive").resizable().scaledToFit().frame(maxWidth: 170)
+                    .accessibilityLabel("Gemaakt door Expressive Audio Rental")
             }
-            .buttonStyle(.bordered).padding()
+            .padding()
         }
         .alert(renaming == nil ? "Nieuwe setlist" : "Naam wijzigen", isPresented: $naming) {
             TextField("Naam", text: $name)

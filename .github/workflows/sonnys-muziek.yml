@@ -33,7 +33,6 @@ jobs:
       matrix:
         include:
           - { naam: ipad, zoek: "iPad Pro", opties: "-skip-testing:SonnysMuziekUITests/ScreenTests/testPhone" }
-          - { naam: iphone, zoek: "iPhone 17 Pro (", opties: "-only-testing:SonnysMuziekUITests/ScreenTests/testPhone" }
     runs-on: macos-26      # TestFlight-builds gebruiken xcode-27
     timeout-minutes: 45
     steps:

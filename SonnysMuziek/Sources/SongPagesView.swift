@@ -11,6 +11,7 @@ final class SongPagesView: UIView {
     init(document: SongDocument, drawings: Bool) {
         self.document = document
         super.init(frame: .zero)
+        backgroundColor = .white      // geen donkere naad tussen de pagina's
         for (i, p) in document.pages.enumerated() {
             let v = PageView(document: document, index: i, page: p)
             v.showsDrawing = drawings
