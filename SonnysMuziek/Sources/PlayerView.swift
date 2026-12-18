@@ -42,7 +42,7 @@ struct PlayerView: View {
         .persistentSystemOverlays(bars ? .automatic : .hidden)
         .overlay(alignment: .top) { flash }
         .task(id: idleKey) {
-            guard bars, !idleKey.busy else { return }
+            guard bars, !idleKey.busy, hideAfter > 0 else { return }
             try? await Task.sleep(for: .seconds(hideAfter))
             if !Task.isCancelled { withAnimation(.easeOut(duration: 0.25)) { bars = false } }
         }
