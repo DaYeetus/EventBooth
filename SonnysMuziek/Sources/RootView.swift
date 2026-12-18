@@ -18,17 +18,14 @@ struct RootView: View {
     @State private var query = ""
     @State private var columns = NavigationSplitViewVisibility.all
     @State private var showImporter = false
-    /// iPadOS 16 kan in één keuzescherm geen mappen én bestanden kiezen, daarom twee manieren
-    @State private var importingFolder = false
     @State private var showSettings = false
 
-    private static let fileTypes: [UTType] = [.pdf, .zip] + [UTType(filenameExtension: "stl")].compactMap { $0 }
-    private func startImport(folder: Bool) { importingFolder = folder; showImporter = true }
+    private static let importTypes: [UTType] = [.pdf, .zip, .folder] + [UTType(filenameExtension: "stl")].compactMap { $0 }
 
     var body: some View {
         ZStack {
             NavigationSplitView(columnVisibility: $columns) {
-                SidebarView(width: width, selection: $selection, query: $query, showSettings: $showSettings, startImport: startImport(folder:))
+                SidebarView(width: width, selection: $selection, query: $query, showSettings: $showSettings, startImport: { showImporter = true })
                     .navigationSplitViewColumnWidth(min: 270, ideal: 310, max: 360)
             } detail: {
                 NavigationStack { detail }
@@ -46,7 +43,7 @@ struct RootView: View {
         }
         .background(TVRegistrar().allowsHitTesting(false))
         .animation(.easeOut(duration: 0.2), value: session.isActive)
-        .fileImporter(isPresented: $showImporter, allowedContentTypes: importingFolder ? [.folder] : Self.fileTypes, allowsMultipleSelection: !importingFolder) { result in
+        .fileImporter(isPresented: $showImporter, allowedContentTypes: Self.importTypes, allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { importer.enqueue(urls) }
         }
         .sheet(isPresented: Binding(get: { importer.report != nil }, set: { if !$0 { finishReport() } })) {
@@ -76,7 +73,7 @@ struct RootView: View {
         } else {
             switch selection {
             case .setlist(let id) where library.setlist(id) != nil: SetlistView(id: id)
-            default: AllSongsView(startImport: startImport(folder:))
+            default: AllSongsView(startImport: { showImporter = true })
             }
         }
     }
@@ -89,7 +86,7 @@ struct SidebarView: View {
     @Binding var selection: SidebarItem?
     @Binding var query: String
     @Binding var showSettings: Bool
-    var startImport: (_ folder: Bool) -> Void
+    var startImport: () -> Void
 
     @State private var naming = false
     @State private var renaming: UUID?
@@ -138,7 +135,7 @@ struct SidebarView: View {
         }
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 14) {
-                ImportMenu(startImport: startImport) {
+                Button(action: startImport) {
                     Label("Nummers importeren", systemImage: "square.and.arrow.down").frame(maxWidth: .infinity).padding(.vertical, 6)
                 }
                 .buttonStyle(.bordered)
@@ -185,17 +182,5 @@ struct ImportProgress: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.black.opacity(0.45))
         .ignoresSafeArea()
-    }
-}
-
-/// Keuze tussen losse bestanden (PDF, zip, setlist) of een hele map
-struct ImportMenu<L: View>: View {
-    var startImport: (_ folder: Bool) -> Void
-    @ViewBuilder var label: () -> L
-    var body: some View {
-        Menu {
-            Button("Bestanden (PDF of zip)", icon: "doc.on.doc") { startImport(false) }
-            Button("Hele map", icon: "folder") { startImport(true) }
-        } label: { label() }
     }
 }
