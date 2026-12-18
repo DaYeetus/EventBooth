@@ -15,6 +15,7 @@ struct PlayerView: View {
     @State private var titleFlash = false
     @State private var searching = false
     @State private var showList = false
+    @State private var browsing = false
     @State private var editing = false
 
     private var compact: Bool { width == .compact }
@@ -59,7 +60,7 @@ struct PlayerView: View {
     /// Elke verandering hierin laat het aftellen opnieuw beginnen
     private struct IdleKey: Equatable { var bars, busy: Bool; var taps, touches: Int; var song: UUID? }
     private var idleKey: IdleKey {
-        IdleKey(bars: bars, busy: session.drawingMode || searching || showList || editing || session.loadFailed || UIAccessibility.isVoiceOverRunning,
+        IdleKey(bars: bars, busy: session.drawingMode || searching || showList || browsing || editing || session.loadFailed || UIAccessibility.isVoiceOverRunning,
                 taps: taps, touches: session.touches, song: session.currentSongID)
     }
 
@@ -164,47 +165,51 @@ struct PlayerView: View {
         .accessibilityLabel(label)
     }
 
+    /// Smalle balk: links het bladervenster, rechts klein vorige/volgende. Scrollen gaat met vegen.
     private var bottomBar: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
+            small(action: { browsing = true }) {
+                Label("Nummers", systemImage: "music.note.list").labelStyle(.titleAndIcon)
+            }
+            .popover(isPresented: $browsing, arrowEdge: .bottom) { BrowsePanel(close: { browsing = false }) }
+            Spacer(minLength: 8)
             if session.detour != nil {
-                big(action: { session.go(to: session.index) }) {
-                    HStack {
+                small(action: { session.go(to: session.index) }) {
+                    HStack(spacing: 6) {
                         Image(systemName: "arrow.uturn.backward")
                         Text("Terug naar " + (session.listSongID.flatMap(library.song)?.title ?? "de lijst")).lineLimit(1)
                     }
                 }
             } else {
-                big(disabled: session.previousID == nil, action: session.previous) {
-                    HStack { Image(systemName: "chevron.left"); if !compact { Text(title(session.previousID)).lineLimit(1); Spacer(minLength: 0) } }
+                small(disabled: session.previousID == nil, action: session.previous) {
+                    HStack(spacing: 6) { Image(systemName: "chevron.left"); if !compact { Text(title(session.previousID)).lineLimit(1) } }
                 }
                 .accessibilityLabel("Vorig nummer")
-            }
-            big(width: compact ? nil : 76, action: { scroll(-1) }) { Image(systemName: "chevron.up") }.accessibilityLabel("Omhoog")
-            big(width: compact ? nil : 76, action: { scroll(1) }) { Image(systemName: "chevron.down") }.accessibilityLabel("Omlaag")
-            if session.detour == nil {
-                big(disabled: session.nextID == nil, action: session.next) {
-                    HStack { if !compact { Spacer(minLength: 0); Text(title(session.nextID)).lineLimit(1) }; Image(systemName: "chevron.right") }
+                small(disabled: session.nextID == nil, action: session.next) {
+                    HStack(spacing: 6) { if !compact { Text(title(session.nextID)).lineLimit(1) }; Image(systemName: "chevron.right") }
                 }
                 .accessibilityLabel("Volgend nummer")
             }
         }
-        .font(.title3.weight(.semibold))
-        .padding(.horizontal, 12).padding(.vertical, 10)
+        .font(.callout.weight(.semibold))
+        .padding(.horizontal, 12).padding(.vertical, 8)
     }
 
     private func title(_ id: UUID?) -> String { id.flatMap(library.song)?.title ?? "" }
 
-    private func big(width: CGFloat? = nil, disabled: Bool = false, action: @escaping () -> Void, @ViewBuilder label: () -> some View) -> some View {
+    private func small(disabled: Bool = false, action: @escaping () -> Void, @ViewBuilder label: () -> some View) -> some View {
         Button(action: action) {
-            label().padding(.horizontal, 16)
-                .frame(maxWidth: width ?? .infinity, minHeight: compact ? 50 : 60)
-                .background(Color.white.opacity(0.13), in: RoundedRectangle(cornerRadius: 14))
+            label().padding(.horizontal, 14)
+                .frame(minHeight: 40)
+                .frame(maxWidth: compact ? nil : 260)
+                .background(Color.white.opacity(0.13), in: Capsule())
                 .foregroundStyle(.white)
-                .contentShape(Rectangle())
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .disabled(disabled).opacity(disabled ? 0.35 : 1)
     }
+
 }
 
 /// Springen naar een ander nummer in de setlist

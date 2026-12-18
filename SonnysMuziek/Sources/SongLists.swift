@@ -134,6 +134,7 @@ struct SwipeDelete: ViewModifier {
 struct LetterIndex: View {
     static let all = ["#"] + (65...90).map { String(UnicodeScalar(UInt8($0))) }
     var available: [String]
+    var small = false
     var jump: (String) -> Void
     @State private var last: String?
 
@@ -142,7 +143,7 @@ struct LetterIndex: View {
             VStack(spacing: 0) {
                 ForEach(Self.all, id: \.self) { l in
                     Text(l)
-                        .font(.system(size: 13, weight: .bold))
+                        .font(.system(size: small ? 10 : 13, weight: .bold))
                         .minimumScaleFactor(0.5).lineLimit(1)
                         .foregroundStyle(available.contains(l) ? Color.accentColor : Color.secondary.opacity(0.5))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -163,7 +164,7 @@ struct LetterIndex: View {
                 }
                 .onEnded { _ in last = nil })
         }
-        .frame(width: 26)
+        .frame(width: small ? 18 : 26)
         .padding(.vertical, 6)
         .accessibilityElement()
         .accessibilityLabel("Letters")

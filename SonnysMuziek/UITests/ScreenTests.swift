@@ -44,12 +44,18 @@ final class ScreenTests: XCTestCase {
         expect("Havenlicht"); sleep(1); shot("04 spelen")
         app.buttons["Volgend nummer"].tap(); expect("Café de Hoek")
         app.scrollViews["songtekst"].swipeLeft(); expect("Brug naar Huis")
-        app.buttons["Omlaag"].tap(); sleep(1); shot("05 gescrold")
+        app.scrollViews["songtekst"].swipeUp(); sleep(1); shot("05 gescrold")
         app.scrollViews["songtekst"].swipeRight(); expect("Café de Hoek")
         app.buttons["Nummer zoeken"].tap()
         let field = app.textFields["Zoek in alle nummers"]
         XCTAssertTrue(field.waitForExistence(timeout: 5)); field.typeText("regen"); sleep(1); shot("06 zoeken tijdens spelen")
         row("Gitaar in de Regen").tap(); expect("Gitaar in de Regen"); sleep(1); shot("07 tussendoor")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Terug naar Café'")).firstMatch.tap(); expect("Café de Hoek")
+        // Bladervenster linksonder
+        app.buttons["Nummers"].tap()
+        XCTAssertTrue(app.buttons["Alle nummers"].waitForExistence(timeout: 5)); sleep(1); shot("06b bladeren setlists")
+        app.buttons["Alle nummers"].tap(); sleep(1); shot("06c bladeren alle nummers")
+        row("Feest in de Straat").tap(); expect("Feest in de Straat")
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Terug naar Café'")).firstMatch.tap(); expect("Café de Hoek")
         app.buttons["Sluiten"].tap()
         let s = app.searchFields.firstMatch; XCTAssertTrue(s.waitForExistence(timeout: 5))
@@ -84,10 +90,10 @@ final class ScreenTests: XCTestCase {
         launch(["-demoTV"])
         app.staticTexts["Zaterdag Feestzaal"].firstMatch.tap()
         app.buttons["Spelen"].tap(); expect("Havenlicht"); sleep(1); shot("10 tv begin")
-        app.buttons["Omlaag"].tap(); sleep(1); shot("11 tv omlaag")
-        for _ in 0..<4 { app.buttons["Omlaag"].tap(); usleep(500_000) }
+        app.scrollViews["songtekst"].swipeUp(); sleep(1); shot("11 tv omlaag")
+        for _ in 0..<4 { app.scrollViews["songtekst"].swipeUp(); usleep(500_000) }
         sleep(1); shot("12 tv einde")
-        app.buttons["Omhoog"].tap(); app.buttons["Omhoog"].tap(); app.buttons["Omhoog"].tap(); app.buttons["Omhoog"].tap(); sleep(1)
+        for _ in 0..<6 { app.scrollViews["songtekst"].swipeDown(); usleep(400_000) }; sleep(1)
         app.buttons["Tekenen"].tap(); sleep(1)
         let t = app.scrollViews["songtekst"].firstMatch
         t.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.15)).press(forDuration: 0.05, thenDragTo: t.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.2)))
@@ -116,7 +122,7 @@ final class ScreenTests: XCTestCase {
         XCTAssertTrue(app.buttons["Spelen"].waitForExistence(timeout: 5)); shot("22 iphone setlist")
         app.buttons["Spelen"].tap(); expect("Havenlicht"); sleep(1); shot("23 iphone spelen")
         app.buttons["Volgend nummer"].tap(); expect("Café de Hoek")
-        app.buttons["Omlaag"].tap(); sleep(1); shot("24 iphone gescrold")
+        app.scrollViews["songtekst"].swipeUp(); sleep(1); shot("24 iphone gescrold")
         app.buttons["Meer"].tap(); app.buttons["Tekenen"].tap(); sleep(1); shot("25 iphone tekenen")
         app.buttons["Klaar met tekenen"].tap()
         XCUIDevice.shared.orientation = .landscapeLeft; sleep(2); shot("26 iphone liggend")
