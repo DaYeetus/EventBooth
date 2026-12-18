@@ -54,12 +54,12 @@ struct SongActions: ViewModifier {
     func body(content: Content) -> some View {
         content
             .contextMenu {
-                Menu("Toevoegen aan setlist", systemImage: "text.badge.plus") {
+                Menu {
                     ForEach(library.setlists) { s in Button(s.name) { library.append([song.id], to: s.id) } }
-                    Button("Nieuwe setlist", systemImage: "plus") { library.addSetlist("Nieuwe setlist", songIDs: [song.id]) }
-                }
-                Button("Bewerken", systemImage: "pencil") { editing = true }
-                Button("Verwijder uit app", systemImage: "trash", role: .destructive) { deleting = true }
+                    Button("Nieuwe setlist", icon: "plus") { library.addSetlist("Nieuwe setlist", songIDs: [song.id]) }
+                } label: { Label("Toevoegen aan setlist", systemImage: "text.badge.plus") }
+                Button("Bewerken", icon: "pencil") { editing = true }
+                Button("Verwijder uit app", icon: "trash", role: .destructive) { deleting = true }
             }
             .sheet(isPresented: $editing) { SongEditView(song: song) }
             .modifier(DeleteSong(song: song, asking: $deleting))
@@ -96,7 +96,7 @@ struct AllSongsView: View {
                 }
             }
             .listStyle(.plain)
-            .contentMargins(.trailing, songs.isEmpty ? 0 : 26, for: .scrollContent)
+            .trailingListMargin(songs.isEmpty ? 0 : 26)
             .overlay(alignment: .trailing) {
                 if !songs.isEmpty {
                     LetterIndex(available: letters) { l in
@@ -107,11 +107,8 @@ struct AllSongsView: View {
         }
         .overlay {
             if library.songs.isEmpty {
-                ContentUnavailableView {
-                    Label("Nog geen nummers", systemImage: "music.note")
-                } description: {
-                    Text("Importeer PDF's, een hele map of een zip. Je kunt ze ook met AirDrop naar dit apparaat sturen.")
-                } actions: {
+                EmptyState("Nog geen nummers", systemImage: "music.note",
+                           description: "Importeer PDF's, een hele map of een zip. Je kunt ze ook met AirDrop naar dit apparaat sturen.") {
                     Button("Nummers importeren", action: startImport).buttonStyle(.borderedProminent)
                 }
             }
@@ -125,7 +122,7 @@ struct SwipeDelete: ViewModifier {
     @State private var asking = false
     func body(content: Content) -> some View {
         content
-            .swipeActions { Button("Verwijder", systemImage: "trash") { asking = true }.tint(.red) }
+            .swipeActions { Button("Verwijder", icon: "trash") { asking = true }.tint(.red) }
             .modifier(DeleteSong(song: song, asking: $asking))
     }
 }
@@ -212,7 +209,7 @@ struct SearchView: View {
             }
         }
         .listStyle(.plain)
-        .overlay { if hits.isEmpty && lists.isEmpty { ContentUnavailableView.search(text: query) } }
+        .overlay { if hits.isEmpty && lists.isEmpty { EmptyState.search(text: query) } }
         .navigationTitle("Zoeken")
     }
 }
@@ -237,18 +234,17 @@ struct SetlistView: View {
         .listStyle(.plain)
         .overlay {
             if list.entries.isEmpty {
-                ContentUnavailableView {
-                    Label("Lege setlist", systemImage: "list.number")
-                } description: { Text("Kies nummers in de volgorde waarin jullie ze spelen.") } actions: {
+                EmptyState("Lege setlist", systemImage: "list.number",
+                           description: "Kies nummers in de volgorde waarin jullie ze spelen.") {
                     Button("Nummers toevoegen") { adding = true }.buttonStyle(.borderedProminent)
                 }
             }
         }
         .navigationTitle(list.name)
         .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .navigationBarTrailing) {
                 if !list.entries.isEmpty { EditButton() }
-                Button("Nummers toevoegen", systemImage: "plus") { adding = true }
+                Button("Nummers toevoegen", icon: "plus") { adding = true }
                 Button { PlaySession.shared.play(list.entries, at: 0, name: list.name) } label: { Label("Spelen", systemImage: "play.fill") }
                     .disabled(list.entries.isEmpty)
             }

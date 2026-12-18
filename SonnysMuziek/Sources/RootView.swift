@@ -17,7 +17,6 @@ struct RootView: View {
     @State private var selection: SidebarItem? = UIDevice.current.userInterfaceIdiom == .phone ? nil : .all
     @State private var query = ""
     @State private var columns = NavigationSplitViewVisibility.all
-    @State private var compactColumn = NavigationSplitViewColumn.sidebar
     @State private var showImporter = false
     @State private var showSettings = false
 
@@ -25,7 +24,7 @@ struct RootView: View {
 
     var body: some View {
         ZStack {
-            NavigationSplitView(columnVisibility: $columns, preferredCompactColumn: $compactColumn) {
+            NavigationSplitView(columnVisibility: $columns) {
                 SidebarView(width: width, selection: $selection, query: $query, showSettings: $showSettings, startImport: { showImporter = true })
                     .navigationSplitViewColumnWidth(min: 270, ideal: 310, max: 360)
             } detail: {
@@ -54,7 +53,8 @@ struct RootView: View {
         .alert("Let op", isPresented: Binding(get: { library.saveError != nil }, set: { if !$0 { library.saveError = nil } })) {
             Button("Oké") {}
         } message: { Text(library.saveError ?? "") }
-        .onChange(of: scenePhase, initial: true) { _, phase in
+        .onAppear { importer.scanDropFolder() }
+        .onChange(of: scenePhase) { phase in
             if phase == .active { importer.scanDropFolder() }
         }
         #if DEBUG
@@ -106,8 +106,8 @@ struct SidebarView: View {
             ToolbarItem(placement: .principal) {
                 Image("Logo").resizable().scaledToFit().frame(width: 130).accessibilityLabel("Sonny's Inc.")
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("Instellingen", systemImage: "gearshape") { showSettings = true }
+            ToolbarItem(placement: .navigationBarTrailing) {
+                Button("Instellingen", icon: "gearshape") { showSettings = true }
             }
         }
     }
@@ -125,12 +125,12 @@ struct SidebarView: View {
                         .tag(SidebarItem.setlist(s.id))
                         .swipeActions { Button("Verwijder", role: .destructive) { deleting = s }.tint(.red) }
                         .contextMenu {
-                            Button("Naam wijzigen", systemImage: "pencil") { name = s.name; renaming = s.id; naming = true }
-                            Button("Dupliceren", systemImage: "plus.square.on.square") { library.duplicateSetlist(s.id) }
-                            Button("Verwijderen", systemImage: "trash", role: .destructive) { deleting = s }
+                            Button("Naam wijzigen", icon: "pencil") { name = s.name; renaming = s.id; naming = true }
+                            Button("Dupliceren", icon: "plus.square.on.square") { library.duplicateSetlist(s.id) }
+                            Button("Verwijderen", icon: "trash", role: .destructive) { deleting = s }
                         }
                 }
-                Button("Nieuwe setlist", systemImage: "plus") { name = ""; renaming = nil; naming = true }
+                Button("Nieuwe setlist", icon: "plus") { name = ""; renaming = nil; naming = true }
             } header: { Text("Setlists") }
         }
         .safeAreaInset(edge: .bottom) {

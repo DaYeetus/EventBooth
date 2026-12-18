@@ -43,7 +43,7 @@ struct BrowsePanel: View {
                     }
                 }
                 .listStyle(.plain)
-                .overlay { if library.search(query, includeNotes: notesOn).isEmpty { ContentUnavailableView.search(text: query) } }
+                .overlay { if library.search(query, includeNotes: notesOn).isEmpty { EmptyState.search(text: query) } }
             }
         }
         .padding([.horizontal, .top], 12)
@@ -87,7 +87,7 @@ struct BrowsePanel: View {
                     }
                 }
                 .listStyle(.plain)
-                .overlay { if list.entries.isEmpty { ContentUnavailableView("Lege setlist", systemImage: "list.number") } }
+                .overlay { if list.entries.isEmpty { EmptyState("Lege setlist", systemImage: "list.number") } }
             }
         } else {
             List(library.setlists) { s in
@@ -103,7 +103,7 @@ struct BrowsePanel: View {
                 }
             }
             .listStyle(.plain)
-            .overlay { if library.setlists.isEmpty { ContentUnavailableView("Nog geen setlists", systemImage: "list.number") } }
+            .overlay { if library.setlists.isEmpty { EmptyState("Nog geen setlists", systemImage: "list.number") } }
         }
     }
 
@@ -122,7 +122,7 @@ struct BrowsePanel: View {
                 }
             }
             .listStyle(.plain)
-            .contentMargins(.trailing, 20, for: .scrollContent)
+            .trailingListMargin(20)
             .overlay(alignment: .trailing) {
                 LetterIndex(available: letters, small: true) { l in
                     if let first = groups[l]?.first { proxy.scrollTo(first.id, anchor: .top) }

@@ -85,8 +85,8 @@ struct PlayerView: View {
                 .id(ObjectIdentifier(doc))
                 .transition(.push(from: session.forward ? .trailing : .leading))
             } else if session.loadFailed {
-                ContentUnavailableView("Dit nummer kan niet worden geopend", systemImage: "exclamationmark.triangle",
-                                       description: Text("Importeer de PDF opnieuw of ga door naar het volgende nummer."))
+                EmptyState("Dit nummer kan niet worden geopend", systemImage: "exclamationmark.triangle",
+                           description: "Importeer de PDF opnieuw of ga door naar het volgende nummer.")
             }
         }
         .animation(.easeOut(duration: 0.18), value: session.document.map(ObjectIdentifier.init))
@@ -135,8 +135,8 @@ struct PlayerView: View {
                 icon("checkmark.circle.fill", "Klaar met tekenen", active: true) { session.drawingMode = false }
             } else if compact && (notesOn || drawingOn) {
                 Menu {
-                    if notesOn { Button("Notitie en titel bewerken", systemImage: "note.text") { editing = true } }
-                    if drawingOn { Button("Tekenen", systemImage: "pencil.tip.crop.circle") { session.drawingMode = true } }
+                    if notesOn { Button("Notitie en titel bewerken", icon: "note.text") { editing = true } }
+                    if drawingOn { Button("Tekenen", icon: "pencil.tip.crop.circle") { session.drawingMode = true } }
                 } label: { Image(systemName: "ellipsis.circle").font(.title2).frame(width: 44, height: 48).foregroundStyle(.white) }
                 .accessibilityLabel("Meer")
             }
