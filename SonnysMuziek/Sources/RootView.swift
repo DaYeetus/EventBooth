@@ -94,11 +94,17 @@ struct SidebarView: View {
     @State private var deleting: Setlist?
 
     var body: some View {
-        Group {
-            // Op de iPhone is er geen tweede kolom, dus daar komen de zoekresultaten hier
-            if width == .compact && !query.trimmingCharacters(in: .whitespaces).isEmpty {
-                SearchView(query: query, openSetlist: { query = ""; selection = .setlist($0) })
-            } else { list }
+        // Lijst en onderste vak onder elkaar, zodat de lijst nooit onder de knop en het logo doorloopt
+        VStack(spacing: 0) {
+            Group {
+                // Op de iPhone is er geen tweede kolom, dus daar komen de zoekresultaten hier
+                if width == .compact && !query.trimmingCharacters(in: .whitespaces).isEmpty {
+                    SearchView(query: query, openSetlist: { query = ""; selection = .setlist($0) })
+                } else { list }
+            }
+            .frame(maxHeight: .infinity)
+            Divider()
+            footer
         }
         .navigationTitle(width == .compact ? "Overzicht" : "")
         .navigationBarTitleDisplayMode(.inline)
@@ -110,6 +116,18 @@ struct SidebarView: View {
                 Button("Instellingen", icon: "gearshape") { showSettings = true }
             }
         }
+    }
+
+    private var footer: some View {
+        VStack(spacing: 14) {
+            Button(action: startImport) {
+                Label("Nummers importeren", systemImage: "square.and.arrow.down").frame(maxWidth: .infinity).padding(.vertical, 6)
+            }
+            .buttonStyle(.bordered)
+            Image("Expressive").resizable().scaledToFit().frame(maxWidth: 170)
+                .accessibilityLabel("Gemaakt door Expressive Audio Rental")
+        }
+        .padding()
     }
 
     private var list: some View {
@@ -132,17 +150,6 @@ struct SidebarView: View {
                 }
                 Button("Nieuwe setlist", icon: "plus") { name = ""; renaming = nil; naming = true }
             } header: { Text("Setlists") }
-        }
-        .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 14) {
-                Button(action: startImport) {
-                    Label("Nummers importeren", systemImage: "square.and.arrow.down").frame(maxWidth: .infinity).padding(.vertical, 6)
-                }
-                .buttonStyle(.bordered)
-                Image("Expressive").resizable().scaledToFit().frame(maxWidth: 170)
-                    .accessibilityLabel("Gemaakt door Expressive Audio Rental")
-            }
-            .padding()
         }
         .alert(renaming == nil ? "Nieuwe setlist" : "Naam wijzigen", isPresented: $naming) {
             TextField("Naam", text: $name)
