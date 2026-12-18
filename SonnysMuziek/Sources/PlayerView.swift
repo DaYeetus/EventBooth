@@ -245,8 +245,10 @@ private struct QuickSearchView: View {
 
     var body: some View {
         NavigationStack {
-            List(library.search(query, includeNotes: notesOn)) { hit in
-                Button { session.playDetour(hit.id); dismiss() } label: { SongRow(song: hit.song, snippet: hit.snippet, showsSetlists: true) }
+            List {
+                HitSections(hits: library.search(query, includeNotes: notesOn)) { hit in
+                    Button { session.playDetour(hit.id); dismiss() } label: { SongRow(song: hit.song, snippet: hit.snippet, showsSetlists: true) }
+                }
             }
             .listStyle(.plain)
             .safeAreaInset(edge: .top) {

@@ -172,6 +172,19 @@ struct LetterIndex: View {
     }
 }
 
+/// Zoekresultaten in twee groepen: eerst gevonden in de titel, daarna alleen in de tekst
+struct HitSections<Row: View>: View {
+    var hits: [SearchHit]
+    @ViewBuilder var row: (SearchHit) -> Row
+
+    var body: some View {
+        let inTitle = hits.filter { $0.snippet == nil }
+        let inText = hits.filter { $0.snippet != nil }
+        if !inTitle.isEmpty { Section("In de titel") { ForEach(inTitle) { row($0) } } }
+        if !inText.isEmpty { Section("In de tekst") { ForEach(inText) { row($0) } } }
+    }
+}
+
 struct SearchView: View {
     @EnvironmentObject private var library: Library
     @AppStorage(Pref.notes) private var notesOn = true
@@ -190,13 +203,11 @@ struct SearchView: View {
                 }
             }
             if !hits.isEmpty {
-                Section("Nummers") {
-                    ForEach(hits) { hit in
-                        Button { PlaySession.shared.play([SetlistEntry(songID: hit.song.id)], at: 0, name: nil) } label: {
-                            SongRow(song: hit.song, snippet: hit.snippet, showsSetlists: true)
-                        }
-                        .modifier(SongActions(song: hit.song))
+                HitSections(hits: hits) { hit in
+                    Button { PlaySession.shared.play([SetlistEntry(songID: hit.song.id)], at: 0, name: nil) } label: {
+                        SongRow(song: hit.song, snippet: hit.snippet, showsSetlists: true)
                     }
+                    .modifier(SongActions(song: hit.song))
                 }
             }
         }

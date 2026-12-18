@@ -37,8 +37,10 @@ struct BrowsePanel: View {
                 case .all: allSongs
                 }
             } else {
-                List(library.search(query, includeNotes: notesOn)) { hit in
-                    Button { pick(hit.id) } label: { row(hit.song, snippet: hit.snippet) }
+                List {
+                    HitSections(hits: library.search(query, includeNotes: notesOn)) { hit in
+                        Button { pick(hit.id) } label: { row(hit.song, snippet: hit.snippet) }
+                    }
                 }
                 .listStyle(.plain)
                 .overlay { if library.search(query, includeNotes: notesOn).isEmpty { ContentUnavailableView.search(text: query) } }
