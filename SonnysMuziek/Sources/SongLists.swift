@@ -68,7 +68,7 @@ struct SongActions: ViewModifier {
 
 struct AllSongsView: View {
     @EnvironmentObject private var library: Library
-    var startImport: () -> Void
+    var startImport: (_ folder: Bool) -> Void
 
     /// Beginletter voor de letterbalk: É telt als E, cijfers en tekens als #
     static func letter(_ title: String) -> String {
@@ -109,7 +109,7 @@ struct AllSongsView: View {
             if library.songs.isEmpty {
                 EmptyState("Nog geen nummers", systemImage: "music.note",
                            description: "Importeer PDF's, een hele map of een zip. Je kunt ze ook met AirDrop naar dit apparaat sturen.") {
-                    Button("Nummers importeren", action: startImport).buttonStyle(.borderedProminent)
+                    ImportMenu(startImport: startImport) { Text("Nummers importeren").padding(.horizontal, 8) }.buttonStyle(.borderedProminent)
                 }
             }
         }
