@@ -158,7 +158,7 @@ struct SidebarView: View {
                 if let id = renaming {
                     let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
                     if !n.isEmpty { library.editSetlist(id) { $0.name = n } }
-                } else { selection = .setlist(library.addSetlist(name)) }
+                } else { let id = library.addSetlist(name); library.pendingAdd = id; selection = .setlist(id) }
             }
         }
         .confirmationDialog("Setlist “\(deleting?.name ?? "")” verwijderen?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {

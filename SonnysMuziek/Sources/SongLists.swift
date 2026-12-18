@@ -250,6 +250,14 @@ struct SetlistView: View {
             }
         }
         .sheet(isPresented: $adding) { AddSongsView(setlistID: id) }
+        .onAppear(perform: openIfNew)
+        .onChange(of: library.pendingAdd) { _ in openIfNew() }
+    }
+
+    private func openIfNew() {
+        guard library.pendingAdd == id else { return }
+        library.pendingAdd = nil
+        adding = true
     }
 }
 

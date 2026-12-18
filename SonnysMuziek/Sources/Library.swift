@@ -17,6 +17,8 @@ final class Library: ObservableObject {
     @Published private(set) var songs: [Song] = []      // altijd op alfabet
     @Published private(set) var setlists: [Setlist] = []
     @Published var saveError: String?
+    /// Net aangemaakte setlist: daar opent meteen het kiezen van nummers
+    @Published var pendingAdd: UUID?
 
     let root: URL
     let songsDir: URL
