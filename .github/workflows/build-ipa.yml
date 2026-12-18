@@ -6,7 +6,7 @@ on:
   workflow_dispatch:      # handmatig starten met de knop
   push:
     branches: [main]      # en automatisch na elke nieuwe upload
-    paths-ignore: ['desktop/**', '.github/workflows/build-desktop.yml', 'Monitor/**', '.github/workflows/monitor.yml']   # niet bij wijzigingen aan de DSLR-app
+    paths-ignore: ['desktop/**', '.github/workflows/build-desktop.yml', 'Monitor/**', '.github/workflows/monitor.yml', 'SonnysMuziek/**', '.github/workflows/sonnys-muziek.yml']   # niet bij wijzigingen aan de DSLR-app
 
 permissions:
   contents: write       # voor de download op de releasepagina "iPad-app (nieuwste)"
